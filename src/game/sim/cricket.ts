@@ -1,4 +1,10 @@
-export const MAX_MATCH_BALLS = 12;
+export let MAX_MATCH_BALLS = 12;
+export let MAX_WICKETS = 10;
+
+export function setMatchRules(balls: number, wickets: number) {
+  MAX_MATCH_BALLS = balls;
+  MAX_WICKETS = wickets;
+}
 export const FIELD_BOUNDARY = 25;
 
 export type MatchPhase = "intro" | "delivery" | "flight" | "result" | "over";
@@ -145,7 +151,7 @@ export function stepGame(state: CricketGameState, rawDelta: number): CricketGame
     const resultTime = state.resultTime + delta;
     if (resultTime < 1.18) return { ...state, resultTime, swing };
 
-    if (state.balls >= MAX_MATCH_BALLS || state.wickets >= 10) {
+        if (state.balls >= MAX_MATCH_BALLS || state.wickets >= MAX_WICKETS) {
       return {
         ...state,
         phase: "over",
@@ -245,7 +251,7 @@ function resolveShot(
 ): CricketGameState {
   const balls = state.balls + 1;
   const wickets = state.wickets;
-  const matchOver = balls >= MAX_MATCH_BALLS || wickets >= 10;
+    const matchOver = balls >= MAX_MATCH_BALLS || wickets >= MAX_WICKETS;
 
   return {
     ...state,
