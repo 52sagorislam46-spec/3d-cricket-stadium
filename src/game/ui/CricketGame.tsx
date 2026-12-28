@@ -160,7 +160,7 @@ export function CricketGame() {
               <h1 id="game-title">সময় বুঝে শট মারুন।</h1>
             </div>
             <p className="cricket-intro__copy">
-              ১২ বলের ইনিংস · বল বাউন্স করলে বাটন বা কিবোর্ড চাপুন
+                            {Math.floor(MAX_MATCH_BALLS / 6)} ওভারের ইনিংস · বল বাউন্স করলে বাটন বা কিবোর্ড চাপুন
             </p>
           </section>
 
