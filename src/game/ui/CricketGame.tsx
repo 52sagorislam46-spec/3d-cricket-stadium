@@ -58,7 +58,11 @@ function phaseLabel(phase: MatchPhase): string {
   }
 }
 
-export function CricketGame() {
+export function CricketGame({
+  teamName = "আপনার ইনিংস",
+  lineup = [],
+}: { teamName?: string; lineup?: string[] } = {}) {
+
   const gameRef = useRef<CricketGameState>(createInitialGame());
   const actionRef = useRef<ShotDirection | null>(null);
   const arenaRef = useRef<HTMLDivElement>(null);
@@ -88,7 +92,7 @@ export function CricketGame() {
 
       const target = event.target;
       if (
-        target instanceof HTMLElement &&
+        target instancef HTMLElement &&
         (target.isContentEditable || target.closest("button, input, textarea, select"))
       ) {
         return;
@@ -181,13 +185,18 @@ export function CricketGame() {
 
             <div className="cricket-score-card" aria-label="বর্তমান স্কোর">
               <div className="cricket-score-card__topline">
-                <span>আপনার ইনিংস</span>
+                                <span>{teamName}</span>
                 <span className="cricket-score-card__innings">১ / ১</span>
               </div>
               <div className="cricket-score-card__score">
                 <strong>{snapshot.score}/{snapshot.wickets}</strong>
                 <span>রান / উইকেট</span>
               </div>
+                            {lineup.length > 0 && (
+                <div className="cricket-score-card__bottomline">
+                  <span>🏏 {lineup[Math.min(snapshot.wickets, lineup.length - 1)]}</span>
+                </div>
+              )}
               <div className="cricket-score-card__bottomline">
                 <span>ওভার {formatOvers(snapshot.balls)}</span>
                 <span>{snapshot.balls}/{MAX_MATCH_BALLS} বল</span>
