@@ -567,7 +567,7 @@ function SceneStepper({
     const wasChasing = cam.userData.chasing === true;
     cam.userData.chasing = chasing;
 
-    let targetFov = portrait ? 52 : 38;
+        let targetFov = portrait ? 44 : 30;
     let speed = 4;
 
     if (chasing) {
@@ -582,7 +582,7 @@ function SceneStepper({
       speed = 2.6;
     } else {
       // বল করার সময়: বোলারের পেছন থেকে (টিভি ব্রডকাস্ট ক্যামেরা)
-      cameraOffset.set(0, portrait ? 5.2 : 4.4, -19.5);
+            cameraOffset.set(0, portrait ? 9 : 8, -26);
       focus.set(0, 1.0, 0.9);
     }
 
@@ -632,7 +632,7 @@ export function CricketScene({ gameRef, actionRef, onSnapshot, arenaRef }: Crick
     <Canvas
       shadows
       dpr={[1, 1.5]}
-            camera={{ position: [0, 4.4, -19.5], fov: 40, near: 0.3, far: 120 }}
+                        camera={{ position: [0, 8, -26], fov: 30, near: 0.3, far: 120 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
             onCreated={({ camera }) => camera.lookAt(0, 1, 0.9)}
     >
