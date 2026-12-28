@@ -540,7 +540,7 @@ function SceneStepper({
     let next = stepGame(gameRef.current, delta);
     const action = actionRef.current;
     if (action !== null) {
-      next = requestShot(next, action);
+            next = requestShot(next, (action === 0 ? 0 : -action) as ShotDirection);
       actionRef.current = null;
     }
     gameRef.current = next;
@@ -558,13 +558,48 @@ function SceneStepper({
       batterRef.current.position.x = next.phase === "flight" ? next.ball.x * 0.04 : 0;
     }
 
-    const chasing = next.phase === "flight";
-    const cameraX = chasing ? next.ball.x * 0.28 : 0;
-    const cameraZ = chasing ? Math.min(1, next.ball.z * 0.32) : 0;
-    cameraOffset.set(cameraX, 6.5 + (chasing ? Math.min(next.ball.y, 3) * 0.08 : 0), 13.4 + cameraZ);
-    camera.position.lerp(cameraOffset, 1 - Math.exp(-3.8 * delta));
-    focus.set(chasing ? next.ball.x * 0.24 : 0, 1.1, chasing ? next.ball.z * 0.28 - 1.5 : -1.8);
-    camera.lookAt(focus);
+        // ===== ধাপ ১: রিয়েল ক্রিকেট গেমের মতো ক্যামেরা =====
+    const cam = camera as THREE.PerspectiveCamera;
+    const portrait = cam.aspect < 1;
+    const ball = next.ball;
+    const lookTarget: THREE.Vector3 = (cam.userData.look ??= new THREE.Vector3(0, 1, 0.9));
+    const chasing = next.phase === "flight" || next.phase === "result";
+    const wasChasing = cam.userData.chasing === true;
+    cam.userData.chasing = chasing;
+
+    let targetFov = portrait ? 52 : 38;
+    let speed = 4;
+
+    if (chasing) {
+      // শটের পর: ব্যাটসম্যানের পেছনের উঁচু জায়গা থেকে বলের পিছু নেওয়া
+      cameraOffset.set(
+        ball.x * 0.55,
+        9 + Math.min(Math.abs(ball.z), 30) * 0.18,
+        Math.min(ball.z * 0.45 + 9, 12),
+      );
+      focus.set(ball.x, Math.max(ball.y * 0.6, 0.3), ball.z);
+      targetFov = portrait ? 58 : 46;
+      speed = 2.6;
+    } else {
+      // বল করার সময়: বোলারের পেছন থেকে (টিভি ব্রডকাস্ট ক্যামেরা)
+      cameraOffset.set(0, portrait ? 5.2 : 4.4, -19.5);
+      focus.set(0, 1.0, 0.9);
+    }
+
+    if (chasing !== wasChasing) {
+      // টিভির মতো সরাসরি "কাট"
+      cam.position.copy(cameraOffset);
+      lookTarget.copy(focus);
+    } else {
+      cam.position.lerp(cameraOffset, 1 - Math.exp(-speed * delta));
+      lookTarget.lerp(focus, 1 - Math.exp(-6 * delta));
+    }
+
+    if (Math.abs(cam.fov - targetFov) > 0.05) {
+      cam.fov += (targetFov - cam.fov) * (1 - Math.exp(-3 * delta));
+      cam.updateProjectionMatrix();
+    }
+    cam.lookAt(lookTarget);
 
     if (next.revision !== lastRevision.current) {
       lastRevision.current = next.revision;
@@ -597,9 +632,9 @@ export function CricketScene({ gameRef, actionRef, onSnapshot, arenaRef }: Crick
     <Canvas
       shadows
       dpr={[1, 1.5]}
-      camera={{ position: [0, 6.5, 13.4], fov: 43, near: 0.5, far: 105 }}
+            camera={{ position: [0, 4.4, -19.5], fov: 40, near: 0.3, far: 120 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-      onCreated={({ camera }) => camera.lookAt(0, 1.1, -1.8)}
+            onCreated={({ camera }) => camera.lookAt(0, 1, 0.9)}
     >
       <color attach="background" args={["#b9d1c7"]} />
       <fog attach="fog" args={["#b9d1c7", 70, 105]} />
