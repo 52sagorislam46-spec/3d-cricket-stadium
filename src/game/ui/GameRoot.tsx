@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { setMatchRules } from "../sim/cricket";
 import { CricketGame } from "./CricketGame";
+import { SQUAD_CSS, SquadSelect, type SquadChoice, type TeamPool } from "./SquadSelect";
 
 // ===== ধাপ ২: লবি ও খেলার মোড =====
 
@@ -107,33 +108,57 @@ export function GameRoot() {
   const [openMode, setOpenMode] = useState<ModeCard | null>(null);
   const [customOvers, setCustomOvers] = useState(5);
   const [customWickets, setCustomWickets] = useState(10);
+  const [pending, setPending] = useState<{ setup: MatchSetup; pool: TeamPool } | null>(null);
+  const [squad, setSquad] = useState<SquadChoice | null>(null);
 
-  function play(setup: MatchSetup) {
-    setMatchRules(setup.overs * 6, setup.wickets);
-    setMatch(setup);
+  function play(setup: MatchSetup, modeId = openMode?.id ?? "") {
+    const pool: TeamPool = ["international", "odi", "test"].includes(modeId) ? "country" : "club";
+    setPending({ setup, pool });
     setOpenMode(null);
   }
 
-  if (match) {
+  function startWithSquad(choice: SquadChoice) {
+    if (!pending) return;
+    setMatchRules(pending.setup.overs * 6, pending.setup.wickets);
+    setSquad(choice);
+    setMatch(pending.setup);
+    setPending(null);
+  }
+
+  if (match && squad) {
     return (
       <div className="lobby-game">
         <style>{LOBBY_CSS}</style>
         <div className="lobby-topbar">
-          <button type="button" className="lobby-back" onClick={() => setMatch(null)}>
+          <button
+            type="button"
+            className="lobby-back"
+            onClick={() => {
+              setMatch(null);
+              setSquad(null);
+            }}
+          >
             ← লবি
           </button>
           <span className="lobby-topbar__mode">
-            {match.title} · {toBangla(match.overs)} ওভার · {toBangla(match.wickets)} উইকেট
+            {squad.myTeam.short} বনাম {squad.opponent.short} · {match.title} ·{" "}
+            {toBangla(match.overs)} ওভার
           </span>
         </div>
-        <CricketGame key={`${match.title}-${match.overs}-${match.wickets}`} />
+        <CricketGame
+          key={`${match.title}-${match.overs}-${match.wickets}-${squad.myTeam.id}`}
+          teamName={squad.myTeam.name}
+          lineup={squad.lineup.map((p) =>
+            p.id === squad.captainId ? `${p.name} (অধি.)` : p.name,
+          )}
+        />
       </div>
     );
   }
 
   return (
     <div className="lobby">
-      <style>{LOBBY_CSS}</style>
+      <style>{LOBBY_CSS + SQUAD_CSS}</style>
       <div className="lobby__inner">
         <header className="lobby__header">
           <p className="lobby__eyebrow">মাঠের লড়াই · 3D ক্রিকেট</p>
@@ -141,14 +166,20 @@ export function GameRoot() {
           <p className="lobby__sub">একটা মোড বেছে নিন, তারপর মাঠে নামুন।</p>
         </header>
 
-        {openMode === null ? (
+        {pending ? (
+          <SquadSelect
+            pool={pending.pool}
+            onBack={() => setPending(null)}
+            onConfirm={startWithSquad}
+          />
+        ) : openMode === null ? (
           <div className="lobby__grid">
             {MODES.map((mode) => (
               <button
                 key={mode.id}
                 type="button"
                 className="lobby-card"
-                onClick={() => (mode.setup ? play(mode.setup) : setOpenMode(mode))}
+                onClick={() => (mode.setup ? play(mode.setup, mode.id) : setOpenMode(mode))}
               >
                 <span className="lobby-card__icon" aria-hidden="true">
                   {mode.icon}
