@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { CricketGame } from "../game/ui/CricketGame";
+import { GameRoot } from "../game/ui/GameRoot";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -20,5 +20,5 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: CricketGame,
+    component: GameRoot,
 });
