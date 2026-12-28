@@ -562,10 +562,10 @@ function SceneStepper({
     const cam = camera as THREE.PerspectiveCamera;
     const portrait = cam.aspect < 1;
     const ball = next.ball;
-    const lookTarget: THREE.Vector3 = (cam.userData.look ??= new THREE.Vector3(0, 1, 0.9));
+        const lookTarget: THREE.Vector3 = (cam.userData["look"] ??= new THREE.Vector3(0, 1, 0.9));
     const chasing = next.phase === "flight" || next.phase === "result";
-    const wasChasing = cam.userData.chasing === true;
-    cam.userData.chasing = chasing;
+        const wasChasing = cam.userData["chasing"] === true;
+    cam.userData["chasing"] = chasing;
 
         let targetFov = portrait ? 44 : 30;
     let speed = 4;
