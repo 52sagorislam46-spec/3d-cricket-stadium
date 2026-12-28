@@ -7,8 +7,18 @@ import {
   stepGame,
   type CricketGameState,
 } from "./cricket";
+import { shotDirectionFromKeyCode } from "./controls";
 
 describe("cricket match rules", () => {
+  it("maps desktop shot keys to the same directions as the on-screen buttons", () => {
+    expect(shotDirectionFromKeyCode("ArrowLeft")).toBe(-1);
+    expect(shotDirectionFromKeyCode("KeyA")).toBe(-1);
+    expect(shotDirectionFromKeyCode("Space")).toBe(0);
+    expect(shotDirectionFromKeyCode("ArrowRight")).toBe(1);
+    expect(shotDirectionFromKeyCode("KeyD")).toBe(1);
+    expect(shotDirectionFromKeyCode("Enter")).toBeNull();
+  });
+
   it("sends a delivery toward the batter and bounces on the pitch", () => {
     let game = startMatch(createInitialGame());
     expect(game.phase).toBe("delivery");

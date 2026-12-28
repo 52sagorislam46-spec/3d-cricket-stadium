@@ -1,0 +1,3 @@
+- [ ] Connect the 3D cricket scene to the home page with scoring, keyboard and touch controls.
+- [ ] Add a short Bengali explanation of the 3D game and its ball physics.
+- [ ] Verify desktop/mobile layout, gameplay flow, and the project checks.
