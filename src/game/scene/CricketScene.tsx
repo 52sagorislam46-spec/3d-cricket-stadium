@@ -404,7 +404,7 @@ function Cricketer({
   batRef?: { current: THREE.Group | null };
 }) {
   return (
-    <group ref={rootRef} position={position} scale={scale} rotation-y={rotation}>
+    <group ref={rootRef ?? null} position={position} scale={scale} rotation-y={rotation}>
       <mesh position={[0, 1.18, 0]} castShadow receiveShadow>
         <sphereGeometry args={[1, 14, 10]} />
         <meshStandardMaterial color={jersey} flatShading roughness={0.8} />
@@ -454,7 +454,7 @@ function Cricketer({
         <meshStandardMaterial color="#f2ead8" roughness={0.68} />
       </mesh>
       {batter ? (
-        <group ref={batRef} position={[0.38, 0.85, -0.04]} rotation-z={-0.12}>
+        <group ref={batRef ?? null} position={[0.38, 0.85, -0.04]} rotation-z={-0.12}>
           <mesh position={[0, -0.14, 0]} rotation-z={-0.13} castShadow>
             <boxGeometry args={[0.18, 0.78, 0.12]} />
             <meshStandardMaterial color="#d3a768" roughness={0.72} />
