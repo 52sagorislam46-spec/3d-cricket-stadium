@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CricketScene } from "../scene/CricketScene";
 import {
@@ -20,6 +20,7 @@ import {
   type ShotStyle,
 } from "../sim/cricket";
 import { shotDirectionFromKeyCode } from "../sim/controls";
+import { buildScorecard, economy, oversOf, strikeRate, type Scorecard } from "../sim/commentary";
 
 const StableCricketScene = memo(CricketScene);
 
@@ -73,6 +74,7 @@ export interface InningsSummary {
   score: number;
   wickets: number;
   balls: number;
+  card: Scorecard;
 }
 
 function formatOvers(balls: number): string {
@@ -100,6 +102,7 @@ export function CricketGame({
   teamName = "আপনার ইনিংস",
   lineup = [],
   bowlers = [],
+  fielders = [],
   userBatting = true,
   inningsNo = 1,
   note = "",
@@ -108,6 +111,7 @@ export function CricketGame({
   teamName?: string;
   lineup?: string[];
   bowlers?: string[];
+  fielders?: string[];
   userBatting?: boolean;
   inningsNo?: 1 | 2;
   note?: string;
@@ -115,6 +119,8 @@ export function CricketGame({
 } = {}) {
   const [shotStyle, setStyleState] = useState<ShotStyle>("ground");
   const [plan, setPlan] = useState<BowlPlan>({ line: 0, length: "good", pace: "fast" });
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [showCard, setShowCard] = useState(false);
 
   const gameRef = useRef<CricketGameState>(createInitialGame());
   const actionRef = useRef<ShotDirection | null>(null);
@@ -211,8 +217,43 @@ export function CricketGame({
 
   const ballsRemaining = Math.max(0, MAX_MATCH_BALLS - snapshot.balls);
   const progress = Math.min(100, (snapshot.balls / MAX_MATCH_BALLS) * 100);
-  const batter = lineup.length > 0 ? lineup[Math.min(snapshot.wickets, lineup.length - 1)] : "";
-  const bowler = bowlers.length > 0 ? bowlers[Math.floor(snapshot.balls / 6) % bowlers.length] : "";
+  const card = useMemo(
+    () => buildScorecard(snapshot.events, lineup, bowlers, fielders),
+    [snapshot.events, lineup, bowlers, fielders],
+  );
+  const striker = card.batters[card.striker];
+  const partner = card.batters[card.nonStriker];
+  const bowlerName =
+    bowlers.length > 0
+      ? bowlers[
+          Math.floor(
+            (snapshot.phase === "over" && snapshot.balls > 0
+              ? snapshot.balls - 1
+              : snapshot.balls) / 6,
+          ) % bowlers.length
+        ]
+      : "";
+  const bowlerLine = card.bowlers.find((b) => b.name === bowlerName);
+  const latest = card.lines.slice(-4).reverse();
+
+  // ধারাভাষ্য শোনা (ফোনে বাংলা ভয়েস থাকলে বাংলায় পড়বে)
+  const spoken = useRef(0);
+  useEffect(() => {
+    const total = card.lines.length;
+    if (!voiceOn || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      spoken.current = total;
+      return;
+    }
+    const fresh = card.lines.slice(spoken.current);
+    spoken.current = total;
+    for (const line of fresh) {
+      const say = new SpeechSynthesisUtterance(line.text);
+      say.lang = "bn-BD";
+      say.rate = 1.05;
+      window.speechSynthesis.speak(say);
+    }
+  }, [card.lines, voiceOn]);
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
   const needed = Math.max(0, MATCH_TARGET - snapshot.score);
 
   return (
@@ -274,14 +315,24 @@ export function CricketGame({
                 </strong>
                 <span>রান / উইকেট</span>
               </div>
-              {batter && (
-                <div className="cricket-score-card__bottomline">
-                  <span>🏏 {batter}</span>
+              {striker && snapshot.phase !== "intro" && (
+                <div className="cricket-score-card__bottomline cg-batters">
+                  <span>
+                    🏏 {striker.name}* {striker.runs}({striker.balls})
+                  </span>
+                  {partner && partner !== striker && (
+                    <span>
+                      {partner.name} {partner.runs}({partner.balls})
+                    </span>
+                  )}
                 </div>
               )}
-              {bowler && (
+              {bowlerName && snapshot.phase !== "intro" && (
                 <div className="cricket-score-card__bottomline">
-                  <span>⚾ {bowler}</span>
+                  <span>
+                    ⚾ {bowlerName}{" "}
+                    {bowlerLine ? `${bowlerLine.wickets}-${bowlerLine.runs}` : "0-0"}
+                  </span>
                 </div>
               )}
               {MATCH_TARGET > 0 && (
@@ -342,6 +393,9 @@ export function CricketGame({
                 <h2>
                   {snapshot.score}/{snapshot.wickets}
                 </h2>
+                <button type="button" className="cg-link" onClick={() => setShowCard(true)}>
+                  📋 পুরো স্কোরকার্ড দেখুন
+                </button>
                 <p>
                   {formatOvers(snapshot.balls)} ওভার
                   {inningsNo === 1 && onInningsEnd
@@ -357,6 +411,7 @@ export function CricketGame({
                         score: snapshot.score,
                         wickets: snapshot.wickets,
                         balls: snapshot.balls,
+                        card,
                       })
                     }
                   >
@@ -455,6 +510,63 @@ export function CricketGame({
             ) : null}
           </section>
 
+          {/* ===== ধাপ ৭: ধারাভাষ্য ===== */}
+          <section className="cg-comm" aria-label="ধারাভাষ্য">
+            <div className="cg-comm__head">
+              <strong>🎙️ ধারাভাষ্য</strong>
+              <div className="cg-comm__tools">
+                <button
+                  type="button"
+                  className={`cg-chip${voiceOn ? " is-on" : ""}`}
+                  aria-pressed={voiceOn}
+                  onClick={() => setVoiceOn((on) => !on)}
+                >
+                  {voiceOn ? "🔊 শুনছি" : "🔇 শুনুন"}
+                </button>
+                <button type="button" className="cg-chip" onClick={() => setShowCard(true)}>
+                  📋 স্কোরকার্ড
+                </button>
+              </div>
+            </div>
+            {latest.length === 0 ? (
+              <p className="cg-comm__empty">প্রথম বলের অপেক্ষা… ধারাভাষ্য এখানে দেখাবে।</p>
+            ) : (
+              <ol className="cg-comm__list" aria-live="polite">
+                {latest.map((line, index) => (
+                  <li
+                    key={`${card.lines.length - index}`}
+                    className={`cg-comm__item is-${line.kind}`}
+                  >
+                    <span className="cg-comm__over">{line.over}</span>
+                    <span>{line.text}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          {showCard && (
+            <div
+              className="cg-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="স্কোরকার্ড"
+              onClick={() => setShowCard(false)}
+            >
+              <div className="cg-modal__box" onClick={(event) => event.stopPropagation()}>
+                <div className="cg-comm__head">
+                  <strong>
+                    {teamName} · {snapshot.score}/{snapshot.wickets} ({oversOf(snapshot.balls)})
+                  </strong>
+                  <button type="button" className="cg-chip" onClick={() => setShowCard(false)}>
+                    ✕ বন্ধ
+                  </button>
+                </div>
+                <ScorecardTables card={card} />
+              </div>
+            </div>
+          )}
+
           <div className="cricket-hints" aria-label="কিবোর্ড কন্ট্রোল">
             <span className="cricket-hints__label">কিবোর্ড</span>
             <span>
@@ -508,7 +620,94 @@ export function CricketGame({
   );
 }
 
-const CONTROL_CSS = `
+/** ব্যাটিং ও বোলিং কার্ড — ম্যাচ চলাকালীন ও ফলাফলের পাতায় একই টেবিল */
+export function ScorecardTables({ card }: { card: Scorecard }) {
+  const batted = card.batters.filter((b) => b.batted);
+  return (
+    <div className="cg-card">
+      <table>
+        <thead>
+          <tr>
+            <th>ব্যাটসম্যান</th>
+            <th>রান</th>
+            <th>বল</th>
+            <th>৪</th>
+            <th>৬</th>
+            <th>SR</th>
+          </tr>
+        </thead>
+        <tbody>
+          {batted.map((b) => (
+            <tr key={b.name}>
+              <td>
+                <span className="cg-card__name">{b.name}</span>
+                <small>{b.out ?? "নট আউট"}</small>
+              </td>
+              <td>
+                <strong>{b.runs}</strong>
+              </td>
+              <td>{b.balls}</td>
+              <td>{b.fours}</td>
+              <td>{b.sixes}</td>
+              <td>{strikeRate(b)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table>
+        <thead>
+          <tr>
+            <th>বোলার</th>
+            <th>ওভার</th>
+            <th>রান</th>
+            <th>উই</th>
+            <th>ডট</th>
+            <th>ইকো</th>
+          </tr>
+        </thead>
+        <tbody>
+          {card.bowlers.length === 0 ? (
+            <tr>
+              <td colSpan={6}>এখনো কোনো বল হয়নি</td>
+            </tr>
+          ) : (
+            card.bowlers.map((b) => (
+              <tr key={b.name}>
+                <td>
+                  <span className="cg-card__name">{b.name}</span>
+                </td>
+                <td>{oversOf(b.balls)}</td>
+                <td>{b.runs}</td>
+                <td>
+                  <strong>{b.wickets}</strong>
+                </td>
+                <td>{b.dots}</td>
+                <td>{economy(b)}</td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+      <p className="cg-card__foot">
+        চার {card.fours} · ছয় {card.sixes}
+      </p>
+    </div>
+  );
+}
+
+export const CARD_CSS = `
+.cg-card { display: grid; gap: 12px; }
+.cg-card table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cg-card th { padding: 6px 4px; color: var(--cricket-gold, #e6b54a); font-size: 11px; text-align: right; font-weight: 800; }
+.cg-card th:first-child, .cg-card td:first-child { text-align: left; }
+.cg-card td { padding: 7px 4px; border-top: 1px solid rgba(255,255,255,.09); text-align: right; vertical-align: top; }
+.cg-card__name { display: block; font-weight: 700; }
+.cg-card small { display: block; margin-top: 2px; color: rgba(235,230,210,.6); font-size: 11px; }
+.cg-card__foot { margin: 0; color: rgba(235,230,210,.7); font-size: 12px; }
+`;
+
+const CONTROL_CSS =
+  `
 .cg-panel {
   position: absolute; z-index: 2; left: 12px; right: 12px; bottom: 12px;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -531,4 +730,32 @@ const CONTROL_CSS = `
 .cg-bowl .cg-chips { width: min(100%, 330px); justify-content: flex-start; }
 .cg-bowl-btn { width: min(100%, 330px); }
 .cg-target span { color: var(--cricket-gold); font-weight: 700; }
-`;
+.cg-batters { flex-wrap: wrap; gap: 2px 10px; }
+.cg-link { margin: 0 0 12px; padding: 6px 12px; cursor: pointer; border: 1px solid oklch(0.95 0.025 89 / 30%); border-radius: 999px; color: inherit; background: transparent; font: inherit; font-size: 13px; font-weight: 700; }
+.cg-comm {
+  margin: 12px 0 4px; padding: 12px 14px; border-radius: 16px;
+  color: var(--cricket-cream); background: oklch(0.2 0.038 157);
+  border: 1px solid oklch(0.95 0.025 89 / 14%);
+}
+.cg-comm__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cg-comm__tools { display: flex; gap: 6px; }
+.cg-comm__tools .cg-chip { min-height: 32px; min-width: 0; }
+.cg-comm__empty { margin: 10px 0 2px; color: oklch(0.77 0.035 145); font-size: 13px; }
+.cg-comm__list { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.cg-comm__item { display: flex; gap: 10px; align-items: baseline; font-size: 13.5px; line-height: 1.5; }
+.cg-comm__item:first-child { font-weight: 700; }
+.cg-comm__over { flex: none; min-width: 34px; color: oklch(0.77 0.035 145); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cg-comm__item.is-four .cg-comm__over, .cg-comm__item.is-six .cg-comm__over { color: var(--cricket-gold); }
+.cg-comm__item.is-bowled .cg-comm__over, .cg-comm__item.is-caught .cg-comm__over { color: oklch(0.7 0.18 28); }
+.cg-comm__item.is-over, .cg-comm__item.is-milestone { color: var(--cricket-gold); }
+.cg-modal {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: end center;
+  padding: 12px; background: rgba(0,0,0,.55);
+}
+.cg-modal__box {
+  width: min(100%, 560px); max-height: 82svh; overflow: auto; padding: 16px; border-radius: 18px;
+  color: var(--cricket-cream); background: oklch(0.19 0.038 157);
+  display: grid; gap: 12px;
+}
+@media (min-width: 700px) { .cg-modal { place-items: center; } }
+` + CARD_CSS;
