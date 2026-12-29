@@ -92,7 +92,7 @@ export function CricketGame({
 
       const target = event.target;
       if (
-        target instancef HTMLElement &&
+                target instanceof HTMLElement &&
         (target.isContentEditable || target.closest("button, input, textarea, select"))
       ) {
         return;
