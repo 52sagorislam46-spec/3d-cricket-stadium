@@ -1,17 +1,12 @@
 import { Environment, Lightformer, Sky } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import {
-  Bloom,
-  EffectComposer,
-  N8AO,
-  ToneMapping,
-  Vignette,
-} from "@react-three/postprocessing";
+import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ToneMappingMode } from "postprocessing";
 
 import {
+  FIELD_POSITIONS,
   requestShot,
   stepGame,
   type CricketGameState,
@@ -25,14 +20,8 @@ interface CricketSceneProps {
   arenaRef: { current: HTMLDivElement | null };
 }
 
-const FIELDERS: Array<[number, number, number, number]> = [
-  [-12, 0, -16, 0.82],
-  [12, 0, -16, 0.82],
-  [-18, 0, -7, 0.75],
-  [18, 0, -7, 0.75],
-  [-15, 0, 9, 0.72],
-  [15, 0, 9, 0.72],
-];
+// ===== ধাপ ৬: ফিল্ডারদের জায়গা আসে গেম লজিক (FIELD_POSITIONS) থেকে =====
+type FielderRefs = { current: Array<THREE.Group | null> };
 
 function makeGrassTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -472,9 +461,11 @@ function Cricketer({
 function PitchPlayers({
   batterRef,
   batRef,
+  fieldersRef,
 }: {
   batterRef: { current: THREE.Group | null };
   batRef: { current: THREE.Group | null };
+  fieldersRef: FielderRefs;
 }) {
   return (
     <>
@@ -490,13 +481,20 @@ function PitchPlayers({
       />
       <Cricketer position={[0, 0, -11.2]} scale={0.86} rotation={Math.PI} jersey="#d87c4f" />
       <Cricketer position={[0, 0, 3.5]} scale={0.78} jersey="#537b8c" />
-      {FIELDERS.map(([x, y, z, scale], index) => (
+      {FIELD_POSITIONS.map((spot, index) => (
         <Cricketer
-          key={`${x}-${z}`}
-          position={[x, y, z]}
-          scale={scale}
-          rotation={index % 2 === 0 ? 0.24 : -0.24}
+          key={spot.name}
+          position={[spot.x, 0, spot.z]}
+          scale={0.8}
           jersey={index % 2 === 0 ? "#d9e3ce" : "#e4d6bd"}
+          rootRef={{
+            get current() {
+              return fieldersRef.current[index] ?? null;
+            },
+            set current(group: THREE.Group | null) {
+              fieldersRef.current[index] = group;
+            },
+          }}
         />
       ))}
     </>
@@ -526,10 +524,12 @@ function SceneStepper({
   ballRef,
   batterRef,
   batRef,
+  fieldersRef,
 }: CricketSceneProps & {
   ballRef: { current: THREE.Group | null };
   batterRef: { current: THREE.Group | null };
   batRef: { current: THREE.Group | null };
+  fieldersRef: FielderRefs;
 }) {
   const lastRevision = useRef(gameRef.current.revision);
   const cameraOffset = useMemo(() => new THREE.Vector3(), []);
@@ -540,7 +540,7 @@ function SceneStepper({
     let next = stepGame(gameRef.current, delta);
     const action = actionRef.current;
     if (action !== null) {
-            next = requestShot(next, (action === 0 ? 0 : -action) as ShotDirection);
+      next = requestShot(next, (action === 0 ? 0 : -action) as ShotDirection);
       actionRef.current = null;
     }
     gameRef.current = next;
@@ -553,21 +553,42 @@ function SceneStepper({
       else movingBall.rotation.x += delta * 2;
     }
 
+    // ফিল্ডাররা দৌড়ায় আর বলের দিকে মুখ ফেরায়
+    const clock = performance.now() / 1000;
+    next.fielders.forEach((fielder, index) => {
+      const group = fieldersRef.current[index];
+      if (!group) return;
+      const dx = fielder.x - group.position.x;
+      const dz = fielder.z - group.position.z;
+      group.position.x = fielder.x;
+      group.position.z = fielder.z;
+      group.position.y = Math.abs(Math.sin(clock * 11 + index)) * 0.12 * Math.min(1, fielder.run);
+      const facing =
+        Math.hypot(dx, dz) > 0.002
+          ? Math.atan2(dx, dz)
+          : Math.atan2(next.ball.x - fielder.x, next.ball.z - fielder.z);
+      const turn = Math.atan2(
+        Math.sin(facing - group.rotation.y),
+        Math.cos(facing - group.rotation.y),
+      );
+      group.rotation.y += turn * Math.min(1, delta * 8);
+    });
+
     if (batRef.current) batRef.current.rotation.z = -0.12 - next.swing * 1.52;
     if (batterRef.current) {
       batterRef.current.position.x = next.phase === "flight" ? next.ball.x * 0.04 : 0;
     }
 
-        // ===== ধাপ ১: রিয়েল ক্রিকেট গেমের মতো ক্যামেরা =====
+    // ===== ধাপ ১: রিয়েল ক্রিকেট গেমের মতো ক্যামেরা =====
     const cam = camera as THREE.PerspectiveCamera;
     const portrait = cam.aspect < 1;
     const ball = next.ball;
-        const lookTarget: THREE.Vector3 = (cam.userData["look"] ??= new THREE.Vector3(0, 1, 0.9));
+    const lookTarget: THREE.Vector3 = (cam.userData["look"] ??= new THREE.Vector3(0, 1, 0.9));
     const chasing = next.phase === "flight" || next.phase === "result";
-        const wasChasing = cam.userData["chasing"] === true;
+    const wasChasing = cam.userData["chasing"] === true;
     cam.userData["chasing"] = chasing;
 
-        let targetFov = portrait ? 44 : 30;
+    let targetFov = portrait ? 44 : 30;
     let speed = 4;
 
     if (chasing) {
@@ -582,7 +603,7 @@ function SceneStepper({
       speed = 2.6;
     } else {
       // বল করার সময়: বোলারের পেছন থেকে (টিভি ব্রডকাস্ট ক্যামেরা)
-            cameraOffset.set(0, portrait ? 9 : 8, -26);
+      cameraOffset.set(0, portrait ? 9 : 8, -26);
       focus.set(0, 1.0, 0.9);
     }
 
@@ -627,25 +648,47 @@ export function CricketScene({ gameRef, actionRef, onSnapshot, arenaRef }: Crick
   const ballRef = useRef<THREE.Group>(null);
   const batterRef = useRef<THREE.Group>(null);
   const batRef = useRef<THREE.Group>(null);
+  const fieldersRef = useRef<Array<THREE.Group | null>>([]);
 
   return (
     <Canvas
       shadows
       dpr={[1, 1.5]}
-                        camera={{ position: [0, 8, -26], fov: 30, near: 0.3, far: 120 }}
+      camera={{ position: [0, 8, -26], fov: 30, near: 0.3, far: 120 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-            onCreated={({ camera }) => camera.lookAt(0, 1, 0.9)}
+      onCreated={({ camera }) => camera.lookAt(0, 1, 0.9)}
     >
       <color attach="background" args={["#b9d1c7"]} />
       <fog attach="fog" args={["#b9d1c7", 70, 105]} />
       <Suspense fallback={null}>
         <Environment resolution={64}>
           <Lightformer intensity={2.2} position={[0, 14, -20]} scale={[75, 38, 1]} />
-          <Lightformer intensity={1.1} color="#d5e5d8" position={[-34, 7, 4]} rotation-y={Math.PI / 2} scale={[44, 22, 1]} />
-          <Lightformer intensity={1.25} color="#f5d9ae" position={[25, 10, 16]} rotation-y={-Math.PI / 2} scale={[35, 18, 1]} />
+          <Lightformer
+            intensity={1.1}
+            color="#d5e5d8"
+            position={[-34, 7, 4]}
+            rotation-y={Math.PI / 2}
+            scale={[44, 22, 1]}
+          />
+          <Lightformer
+            intensity={1.25}
+            color="#f5d9ae"
+            position={[25, 10, 16]}
+            rotation-y={-Math.PI / 2}
+            scale={[35, 18, 1]}
+          />
         </Environment>
       </Suspense>
-      <Sky distance={450000} sunPosition={[85, 72, 42]} inclination={0.49} azimuth={0.22} turbidity={7.2} rayleigh={0.75} mieCoefficient={0.004} mieDirectionalG={0.8} />
+      <Sky
+        distance={450000}
+        sunPosition={[85, 72, 42]}
+        inclination={0.49}
+        azimuth={0.22}
+        turbidity={7.2}
+        rayleigh={0.75}
+        mieCoefficient={0.004}
+        mieDirectionalG={0.8}
+      />
       <directionalLight
         castShadow
         position={[18, 32, 15]}
@@ -662,7 +705,7 @@ export function CricketScene({ gameRef, actionRef, onSnapshot, arenaRef }: Crick
       />
       <Ground />
       <Stadium />
-      <PitchPlayers batterRef={batterRef} batRef={batRef} />
+      <PitchPlayers batterRef={batterRef} batRef={batRef} fieldersRef={fieldersRef} />
       <MovingBall ballRef={ballRef} />
       <SceneStepper
         gameRef={gameRef}
@@ -672,6 +715,7 @@ export function CricketScene({ gameRef, actionRef, onSnapshot, arenaRef }: Crick
         ballRef={ballRef}
         batterRef={batterRef}
         batRef={batRef}
+        fieldersRef={fieldersRef}
       />
       <SceneReady arenaRef={arenaRef} />
       <EffectComposer multisampling={0}>
