@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { setAiSkill, setMatchRules } from "../sim/cricket";
-import { CricketGame, type InningsSummary } from "./CricketGame";
+import { CARD_CSS, CricketGame, ScorecardTables, type InningsSummary } from "./CricketGame";
 import {
   SQUAD_CSS,
   SquadSelect,
@@ -217,9 +217,23 @@ export function GameRoot() {
       ? `${Math.min(match.wickets, 10) - final.wickets} উইকেটে`
       : `${first.score - final.score} রানে`;
     const userWon = winner?.id === squad.myTeam.id;
+    // ===== ধাপ ৭: ম্যাচসেরা — রান + উইকেটের হিসাবে =====
+    const performers = [first, final].flatMap((inn) => [
+      ...inn.card.batters.map((b) => ({
+        name: b.name,
+        points: b.runs + b.sixes * 2,
+        text: `${b.runs} রান (${b.balls} বল)`,
+      })),
+      ...inn.card.bowlers.map((b) => ({
+        name: b.name,
+        points: b.wickets * 22 - b.runs * 0.3,
+        text: `${b.wickets} উইকেট, ${b.runs} রান দিয়ে`,
+      })),
+    ]);
+    const best = performers.sort((a, b) => b.points - a.points)[0];
     return (
       <div className="lobby">
-        <style>{LOBBY_CSS}</style>
+        <style>{LOBBY_CSS + CARD_CSS}</style>
         <div className="lobby__inner">
           <section className="lobby-panel result">
             <p className="lobby__eyebrow">ম্যাচ শেষ · {match.title}</p>
@@ -243,7 +257,20 @@ export function GameRoot() {
                 <small>{overs(final.balls)} ওভার</small>
               </div>
             </div>
+            {best && (
+              <p className="result__best">
+                🏅 ম্যাচসেরা: <strong>{best.name}</strong> · {best.text}
+              </p>
+            )}
             <p className="result__line">{toss.text}</p>
+            <details className="result__details">
+              <summary>📋 {settingTeam.name}-এর স্কোরকার্ড</summary>
+              <ScorecardTables card={first.card} />
+            </details>
+            <details className="result__details">
+              <summary>📋 {chasingTeam.name}-এর স্কোরকার্ড</summary>
+              <ScorecardTables card={final.card} />
+            </details>
             <div className="result__row">
               <button
                 type="button"
@@ -292,6 +319,7 @@ export function GameRoot() {
           teamName={battingTeam.name}
           lineup={userBatting ? userLineup : oppXi.map((p) => p.name)}
           bowlers={userBatting ? bowlingOrder(oppXi) : bowlingOrder(squad.lineup)}
+          fielders={userBatting ? oppXi.map((p) => p.name) : squad.lineup.map((p) => p.name)}
           userBatting={userBatting}
           inningsNo={innings}
           note={note}
@@ -493,4 +521,12 @@ const LOBBY_CSS = `
 .result__card strong { grid-row: span 2; color: var(--l-gold); font-size: 24px; }
 .result__card small { color: var(--l-muted); }
 .result__row { display: grid; gap: 10px; justify-items: center; }
+.result__best { margin: 4px 0 8px; font-size: 15px; }
+.result__best strong { color: var(--l-gold); }
+.result__details {
+  margin: 10px 0; padding: 10px 14px; text-align: left;
+  border: 1px solid var(--l-line); border-radius: 14px; background: oklch(0.17 0.035 158);
+}
+.result__details summary { cursor: pointer; font-weight: 800; }
+.result__details .cg-card { margin-top: 10px; }
 `;
