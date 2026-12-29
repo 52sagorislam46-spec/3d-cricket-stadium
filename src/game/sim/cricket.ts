@@ -47,6 +47,52 @@ function inningsOver(balls: number, wickets: number, score: number) {
 }
 export const FIELD_BOUNDARY = 25;
 
+// ===== ধাপ ৬: ফিল্ডিং — ৯ জন ফিল্ডার, দৌড়, ক্যাচ ও বল থামানো =====
+export interface FieldPosition {
+  name: string;
+  x: number;
+  z: number;
+}
+export const FIELD_POSITIONS: FieldPosition[] = [
+  { name: "মিড-অফ", x: -5.5, z: -14 },
+  { name: "মিড-অন", x: 5.5, z: -14 },
+  { name: "কভার", x: -12, z: -7 },
+  { name: "মিড-উইকেট", x: 12, z: -7 },
+  { name: "পয়েন্ট", x: -14, z: 0.5 },
+  { name: "স্কয়ার লেগ", x: 14, z: 0.5 },
+  { name: "লং-অফ", x: -11, z: -22 },
+  { name: "লং-অন", x: 11, z: -22 },
+  { name: "ডিপ মিড-উইকেট", x: 19, z: -13 },
+];
+export interface Fielder {
+  x: number;
+  z: number;
+  run: number; // ০ = দাঁড়িয়ে, ১ = পুরো গতিতে দৌড়
+  beaten?: boolean; // জোরে আসা বল হাত ফসকে বেরিয়ে গেছে
+}
+const FIELDER_SPEED = 5.6;
+const CATCH_REACH = 1.25;
+const PICKUP_REACH = 0.9;
+const ROLL_FRICTION = 0.8; // আউটফিল্ডে বল কত তাড়াতাড়ি থামে
+
+export function positionName(index: number) {
+  return FIELD_POSITIONS[index]?.name ?? "মাঠ";
+}
+
+export function homeFielders(): Fielder[] {
+  return FIELD_POSITIONS.map((p) => ({ x: p.x, z: p.z, run: 0 }));
+}
+
+// ===== ধাপ ৭: প্রতিটি বলের ঘটনা (ধারাভাষ্য ও স্কোরকার্ডের জন্য) =====
+export type BallEventKind = "dot" | "runs" | "four" | "six" | "bowled" | "caught";
+export interface BallEvent {
+  runs: number;
+  kind: BallEventKind;
+  style: ShotStyle | null; // null = ব্যাটে লাগেনি
+  fielder: number; // কোন ফিল্ডার জড়িত (FIELD_POSITIONS-এর সূচক), -1 = কেউ না
+  dropped: boolean;
+}
+
 export type MatchPhase = "intro" | "bowl" | "delivery" | "flight" | "result" | "over";
 export type ShotDirection = -1 | 0 | 1;
 
@@ -77,6 +123,12 @@ export interface CricketGameState {
   revision: number;
   ai: AiPlan | null;
   lastRuns: number;
+  fielders: Fielder[];
+  catchTried: boolean;
+  dropped: boolean;
+  style: ShotStyle | null;
+  involved: number;
+  events: BallEvent[];
 }
 
 const BALL_RADIUS = 0.16;
@@ -101,6 +153,12 @@ export function createInitialGame(): CricketGameState {
     revision: 0,
     ai: null,
     lastRuns: 0,
+    fielders: homeFielders(),
+    catchTried: false,
+    dropped: false,
+    style: null,
+    involved: -1,
+    events: [],
   };
 }
 
@@ -116,8 +174,19 @@ export function startMatch(state: CricketGameState): CricketGameState {
     shotDistance: 0,
     swing: 0,
     calloutKind: "ready",
+    events: [],
   };
   return USER_BATTING ? launchDelivery(reset) : waitForBowler(reset);
+}
+
+function freshBall() {
+  return {
+    fielders: homeFielders(),
+    catchTried: false,
+    dropped: false,
+    style: null,
+    involved: -1,
+  };
 }
 
 const HAND = { x: 0, y: 1.5, z: -9.8, vx: 0, vy: 0, vz: 0, bounced: false, bounces: 0 };
@@ -127,6 +196,7 @@ function waitForBowler(state: CricketGameState): CricketGameState {
     ...state,
     phase: "bowl",
     ball: { ...HAND },
+    ...freshBall(),
     ai: null,
     flightTime: 0,
     resultTime: 0,
@@ -175,6 +245,7 @@ export function bowlDelivery(
   return {
     ...state,
     phase: "delivery",
+    ...freshBall(),
     ball: {
       x: targetX * 0.2,
       y: 1.5,
@@ -205,6 +276,7 @@ function launchDelivery(state: CricketGameState): CricketGameState {
   return {
     ...state,
     phase: "delivery",
+    ...freshBall(),
     ball: {
       x: lane,
       y: 1.5,
@@ -250,7 +322,15 @@ export function requestShot(
     style === "loft" ? 4.2 + timing * 6.6 : style === "defend" ? 0.6 : 1.4 + timing * 2.4;
   const drive =
     style === "defend" ? 2.2 + power * 1.6 : style === "loft" ? 7 + power * 7.5 : 8 + power * 8.5;
-  const side = style === "defend" ? 0.9 : 3.4 + power * 3.2;
+  // শটের কোণ: আগে/পরে মারলে আর বলের লাইন অনুযায়ী দিক একটু বদলায়, তাই ফাঁক খুঁজে পাওয়া যায়
+  const early = (ball.z - 0.4) / 1.15; // ঋণাত্মক = আগে, ধনাত্মক = দেরিতে
+  const jitter = Math.sin(ball.x * 17.3 + state.balls * 2.1) * 0.16;
+  const angle =
+    style === "defend"
+      ? direction * 0.25 + jitter
+      : direction === 0
+        ? ball.x * 0.5 + jitter
+        : direction * (0.62 + early * 0.32 + jitter + (1 - timing) * 0.25);
 
   return {
     ...state,
@@ -258,15 +338,16 @@ export function requestShot(
     ai: null,
     ball: {
       ...ball,
-      vx: direction * side - ball.x * 1.2,
+      vx: Math.sin(angle) * drive,
       vy: lift,
-      vz: -drive,
+      vz: -Math.cos(angle) * drive,
       bounced: false,
       bounces: 0,
     },
     flightTime: 0,
     shotDistance: 0,
     swing: 1,
+    style,
     callout:
       style === "defend"
         ? "ডিফেন্ড করলেন"
@@ -287,7 +368,8 @@ export function stepGame(state: CricketGameState, rawDelta: number): CricketGame
 
   if (state.phase === "result") {
     const resultTime = state.resultTime + delta;
-    if (resultTime < 1.18) return { ...state, resultTime, swing };
+    const fielders = walkHome(state.fielders, delta);
+    if (resultTime < 1.6) return { ...state, resultTime, swing, fielders };
 
     if (inningsOver(state.balls, state.wickets, state.score)) {
       return {
@@ -343,14 +425,14 @@ export function stepGame(state: CricketGameState, rawDelta: number): CricketGame
       bounced = true;
     } else {
       vy = 0;
-      vx *= Math.exp(-1.6 * delta);
-      vz *= Math.exp(-1.6 * delta);
+      vx *= Math.exp(-ROLL_FRICTION * delta);
+      vz *= Math.exp(-ROLL_FRICTION * delta);
     }
   } else if (y <= BALL_RADIUS) {
     y = BALL_RADIUS;
     vy = 0;
-    vx *= Math.exp(-1.6 * delta);
-    vz *= Math.exp(-1.6 * delta);
+    vx *= Math.exp(-ROLL_FRICTION * delta);
+    vz *= Math.exp(-ROLL_FRICTION * delta);
   }
 
   const updatedBall = { ...state.ball, x, y, z, vx, vy, vz, bounced, bounces };
@@ -358,41 +440,249 @@ export function stepGame(state: CricketGameState, rawDelta: number): CricketGame
   const boundaryDistance = Math.hypot(x / BOUNDARY_X_SCALE, z);
 
   if (boundaryDistance >= FIELD_BOUNDARY) {
-    const runs = y > 1.4 ? 6 : 4;
+    const six = y > 1.4 && bounces === 0;
     return resolveShot(
       state,
       updatedBall,
-      runs,
-      runs === 6 ? "সিক্স! গ্যালারির দিকে!" : "চার! বাউন্ডারি!",
+      six ? 6 : 4,
+      six ? "ছক্কা! গ্যালারির দিকে!" : "চার! বাউন্ডারি!",
       "boundary",
+      six ? "six" : "four",
+      nearestFielder(state.fielders, x, z),
     );
   }
 
-  const rollingSpeed = Math.hypot(vx, vz);
-  if (flightTime >= 4.3 || (y <= BALL_RADIUS + 0.015 && rollingSpeed < 0.85)) {
-    const runs = Math.min(3, Math.floor(shotDistance / 7.5));
-    const callout = runs === 0 ? "ডট বল" : `${runs} রান`;
-    return resolveShot(state, updatedBall, runs, callout, "run");
+  // ফিল্ডাররা বলের দিকে দৌড়ায়
+  const fielders =
+    flightTime < 0.45 ? state.fielders : moveFielders(state.fielders, updatedBall, delta);
+  let { catchTried, dropped } = state;
+  let callout = state.callout;
+  let calloutKind = state.calloutKind;
+  let revision = state.revision;
+
+  // ক্যাচ: বল মাটিতে পড়ার আগে ফিল্ডারের নাগালে
+  if (!catchTried && bounces === 0 && y > 0.45 && y < 2.5) {
+    const catcher = fielderWithin(fielders, x, z, CATCH_REACH);
+    if (catcher >= 0) {
+      catchTried = true;
+      const chance = { loft: 0.62, ground: 0.4, defend: 0.3 }[state.style ?? "ground"];
+      if (pseudoRandom(state, x + z) < chance) {
+        const hands = fielders[catcher] ?? { x, z };
+        const held = { ...updatedBall, x: hands.x, z: hands.z, y: 1.3, vx: 0, vy: 0, vz: 0 };
+        return resolveWicket(
+          { ...state, fielders, involved: catcher },
+          held,
+          `ক্যাচ আউট! ${positionName(catcher)}-এ দারুণ ক্যাচ`,
+          "caught",
+        );
+      }
+      dropped = true;
+      callout = `ক্যাচ ফসকে গেল ${positionName(catcher)}-এ!`;
+      calloutKind = "run";
+      revision += 1;
+    }
   }
 
-  return { ...state, ball: updatedBall, flightTime, shotDistance, swing };
-}
+  // মাটিতে থাকা বল ফিল্ডার ধরে ফেললে দৌড় থামে
+  const onGround = bounces > 0 || y <= BALL_RADIUS + 0.05;
+  let picker = onGround && y < 1 ? fielderWithin(fielders, x, z, PICKUP_REACH) : -1;
+  const pace = Math.hypot(vx, vz);
+  if (picker >= 0 && pace > 7.5) {
+    // জোরে আসা বল সবসময় থামানো যায় না
+    const hold = 0.8 - (pace - 7.5) * 0.075;
+    if (pseudoRandom(state, picker * 3.3 + flightTime) > hold) {
+      fielders[picker] = { ...fielders[picker]!, beaten: true };
+      if (!callout.includes("ফাঁক")) {
+        callout = `${positionName(picker)}-এর পাশ দিয়ে ফাঁক গলে বল বেরিয়ে গেল!`;
+        revision += 1;
+      }
+      picker = -1;
+    }
+  }
+  if (picker >= 0 || flightTime >= 9) {
+    const who = picker >= 0 ? picker : nearestFielder(fielders, x, z);
+    const throwBack = flightTime + Math.hypot(x, z + 4) / 20 + 0.4;
+    const runs = state.style === "defend" ? (throwBack >= 3.6 ? 1 : 0) : runsForTime(throwBack);
+    const name = positionName(who);
+    return resolveShot(
+      { ...state, fielders, dropped },
+      { ...updatedBall, vx: 0, vy: 0, vz: 0 },
+      runs,
+      runs === 0 ? `ডট বল — ${name} বল থামালেন` : `${runs} রান · ${name} থেকে বল ফিরছে`,
+      "run",
+      runs === 0 ? "dot" : "runs",
+      who,
+    );
+  }
 
-function resolveDelivery(state: CricketGameState, ball: BallState): CricketGameState {
-  const bowled = Math.abs(ball.x) < 0.73 && ball.y < 1.85;
-  const wickets = state.wickets + (bowled ? 1 : 0);
   return {
     ...state,
-    phase: "result",
+    ball: updatedBall,
+    flightTime,
+    shotDistance,
+    swing,
+    fielders,
+    catchTried,
+    dropped,
+    callout,
+    calloutKind,
+    revision,
+  };
+}
+
+/** বল ধরে স্টাম্পে ফেরাতে মোট কত সময় লাগল, সেই অনুযায়ী ব্যাটসম্যানরা কত রান দৌড়াল */
+function runsForTime(seconds: number) {
+  if (seconds < 2.4) return 0;
+  if (seconds < 4.8) return 1;
+  if (seconds < 7) return 2;
+  return 3;
+}
+
+function pseudoRandom(state: CricketGameState, salt: number) {
+  const seed =
+    state.balls * 12.9898 + state.score * 78.233 + state.wickets * 37.719 + salt * 4.1414;
+  const value = Math.sin(seed) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function fielderWithin(fielders: Fielder[], x: number, z: number, reach: number) {
+  let best = -1;
+  let bestDistance = reach;
+  fielders.forEach((f, index) => {
+    if (f.beaten && reach !== Infinity) return;
+    const d = Math.hypot(f.x - x, f.z - z);
+    if (d <= bestDistance) {
+      best = index;
+      bestDistance = d;
+    }
+  });
+  return best;
+}
+
+function nearestFielder(fielders: Fielder[], x: number, z: number) {
+  return fielderWithin(fielders, x, z, Infinity);
+}
+
+/** t সেকেন্ড পর বল কোথায় থাকবে (মোটামুটি হিসাব) */
+function predictBall(ball: BallState, t: number) {
+  const g = 9.81;
+  const airborne = ball.bounces === 0 && (ball.y > BALL_RADIUS + 0.02 || ball.vy > 0);
+  if (airborne) {
+    const a = 0.5 * g;
+    const c = BALL_RADIUS - ball.y;
+    const tLand = (ball.vy + Math.sqrt(ball.vy * ball.vy - 4 * a * c)) / (2 * a);
+    if (t <= tLand) {
+      return {
+        x: ball.x + ball.vx * t,
+        z: ball.z + ball.vz * t,
+        y: ball.y + ball.vy * t - a * t * t,
+      };
+    }
+    const lx = ball.x + ball.vx * tLand;
+    const lz = ball.z + ball.vz * tLand;
+    const roll = (1 - Math.exp(-ROLL_FRICTION * (t - tLand))) / ROLL_FRICTION;
+    return { x: lx + ball.vx * 0.6 * roll, z: lz + ball.vz * 0.6 * roll, y: BALL_RADIUS };
+  }
+  const roll = (1 - Math.exp(-ROLL_FRICTION * t)) / ROLL_FRICTION;
+  return { x: ball.x + ball.vx * roll, z: ball.z + ball.vz * roll, y: BALL_RADIUS };
+}
+
+/** ফিল্ডার সবচেয়ে আগে কোথায় গিয়ে বলের সামনে দাঁড়াতে পারবে */
+function intercept(ball: BallState, f: Fielder) {
+  let last = predictBall(ball, 0);
+  for (let t = 0.1; t <= 6; t += 0.1) {
+    const p = predictBall(ball, t);
+    last = p;
+    if (p.y > 2.3) continue;
+    if (Math.hypot(p.x / BOUNDARY_X_SCALE, p.z) >= FIELD_BOUNDARY) break;
+    if (Math.hypot(p.x - f.x, p.z - f.z) / FIELDER_SPEED <= t) return { ...p, t };
+  }
+  return { ...last, t: 6 + Math.hypot(last.x - f.x, last.z - f.z) / FIELDER_SPEED };
+}
+
+function moveFielders(fielders: Fielder[], ball: BallState, delta: number): Fielder[] {
+  const plans = fielders.map((f) => intercept(ball, f));
+  const order = plans.map((p, i) => [p.t, i] as const).sort((a, b) => a[0] - b[0]);
+  const chaser = order[0]?.[1] ?? -1;
+  const backup = order[1]?.[1] ?? -1;
+
+  return fielders.map((f, index) => {
+    const target = (index === chaser || index === backup ? plans[index] : undefined) ?? {
+      x: ball.x,
+      z: ball.z,
+    };
+    const speed = index === chaser ? FIELDER_SPEED : index === backup ? FIELDER_SPEED * 0.75 : 1.2;
+    const dx = target.x - f.x;
+    const dz = target.z - f.z;
+    const distance = Math.hypot(dx, dz);
+    const step = Math.min(distance, speed * delta);
+    if (distance < 0.01) return { ...f, run: 0 };
+    return {
+      ...f,
+      x: f.x + (dx / distance) * step,
+      z: f.z + (dz / distance) * step,
+      run: step / (FIELDER_SPEED * delta),
+    };
+  });
+}
+
+function walkHome(fielders: Fielder[], delta: number): Fielder[] {
+  return fielders.map((f, index) => {
+    const home = FIELD_POSITIONS[index] ?? f;
+    const dx = home.x - f.x;
+    const dz = home.z - f.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance < 0.05) return { ...f, run: 0 };
+    const step = Math.min(distance, 3 * delta);
+    return { x: f.x + (dx / distance) * step, z: f.z + (dz / distance) * step, run: 0.4 };
+  });
+}
+
+function addEvent(state: CricketGameState, kind: BallEventKind, runs: number, fielder: number) {
+  return [...state.events, { kind, runs, fielder, style: state.style, dropped: state.dropped }];
+}
+
+function resolveWicket(
+  state: CricketGameState,
+  ball: BallState,
+  callout: string,
+  kind: "bowled" | "caught",
+): CricketGameState {
+  const balls = state.balls + 1;
+  const wickets = state.wickets + 1;
+  const matchOver = inningsOver(balls, wickets, state.score);
+  return {
+    ...state,
+    phase: matchOver ? "over" : "result",
     ball,
-    balls: state.balls + 1,
+    balls,
     wickets,
     ai: null,
     lastRuns: 0,
     resultTime: 0,
     swing: 0,
-    callout: bowled ? "বোল্ড! উইকেট পড়েছে" : "ডট বল — পরের বলের জন্য তৈরি থাকুন",
-    calloutKind: bowled ? "wicket" : "run",
+    events: addEvent(state, kind, 0, kind === "caught" ? state.involved : -1),
+    callout: matchOver ? `${callout} · ইনিংস শেষ` : callout,
+    calloutKind: matchOver ? "over" : "wicket",
+    revision: state.revision + 1,
+  };
+}
+
+function resolveDelivery(state: CricketGameState, ball: BallState): CricketGameState {
+  const bowled = Math.abs(ball.x) < 0.73 && ball.y < 1.85;
+  if (bowled) return resolveWicket(state, ball, "বোল্ড! উইকেট পড়েছে", "bowled");
+  return {
+    ...state,
+    phase: "result",
+    ball,
+    balls: state.balls + 1,
+    ai: null,
+    lastRuns: 0,
+    resultTime: 0,
+    swing: 0,
+    events: addEvent({ ...state, style: null }, "dot", 0, -1),
+    callout: "ডট বল — পরের বলের জন্য তৈরি থাকুন",
+    calloutKind: "run",
     revision: state.revision + 1,
   };
 }
@@ -403,6 +693,8 @@ function resolveShot(
   runs: number,
   callout: string,
   calloutKind: "run" | "boundary",
+  kind: BallEventKind,
+  fielder: number,
 ): CricketGameState {
   const balls = state.balls + 1;
   const wickets = state.wickets;
@@ -419,6 +711,7 @@ function resolveShot(
     lastRuns: runs,
     resultTime: 0,
     swing: 0,
+    events: addEvent(state, kind, runs, fielder),
     callout: matchOver ? `${callout} · ইনিংস শেষ` : callout,
     calloutKind: matchOver ? "over" : calloutKind,
     revision: state.revision + 1,
