@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { setAiSkill, setMatchRules } from "../sim/cricket";
 import { CARD_CSS, CricketGame, ScorecardTables, type InningsSummary } from "./CricketGame";
@@ -12,6 +12,7 @@ import {
   type TeamPool,
 } from "./SquadSelect";
 import { TossScreen, type TossResult } from "./TossScreen";
+import { ComingSoon, GameShell, type ShellTab } from "./Shell";
 
 // ===== ধাপ ২: লবি ও খেলার মোড =====
 
@@ -26,6 +27,8 @@ interface ModeCard {
   icon: string;
   title: string;
   detail: string;
+  en: string;
+  enSub: string;
   setup?: MatchSetup;
   choices?: MatchSetup[];
 }
@@ -33,6 +36,8 @@ interface ModeCard {
 const MODES: ModeCard[] = [
   {
     id: "quick",
+    en: "QUICK MATCH",
+    enSub: "2 OVERS · 3 WICKETS",
     icon: "⚡",
     title: "দ্রুত ম্যাচ",
     detail: "২ ওভার · ৩ উইকেট",
@@ -40,6 +45,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "t10",
+    en: "T10",
+    enSub: "10-OVER BLITZ",
     icon: "🔟",
     title: "T10",
     detail: "১০ ওভারের ঝড়",
@@ -47,6 +54,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "t20",
+    en: "T20",
+    enSub: "20-OVER MATCH",
     icon: "🏏",
     title: "T20",
     detail: "২০ ওভারের ম্যাচ",
@@ -54,6 +63,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "odi",
+    en: "ODI",
+    enSub: "50-OVER MATCH",
     icon: "🌐",
     title: "ওয়ানডে (ODI)",
     detail: "৫০ ওভারের ম্যাচ",
@@ -61,6 +72,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "test",
+    en: "TEST MATCH",
+    enSub: "LONG INNINGS · 10 WICKETS",
     icon: "⚪",
     title: "টেস্ট",
     detail: "লম্বা ইনিংস · ১০ উইকেট",
@@ -68,6 +81,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "league",
+    en: "LEAGUE",
+    enSub: "IPL & BPL STYLE FRANCHISE LEAGUE",
     icon: "🏆",
     title: "লিগ",
     detail: "IPL ও BPL-এর মতো ফ্র্যাঞ্চাইজি লিগ",
@@ -78,6 +93,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "tournament",
+    en: "TOURNAMENT",
+    enSub: "KNOCKOUT CUP",
     icon: "🥇",
     title: "টুর্নামেন্ট",
     detail: "নকআউট কাপ",
@@ -89,6 +106,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "international",
+    en: "INTERNATIONAL",
+    enSub: "PLAY FOR YOUR COUNTRY",
     icon: "🌍",
     title: "আন্তর্জাতিক",
     detail: "দেশের হয়ে খেলুন",
@@ -100,6 +119,8 @@ const MODES: ModeCard[] = [
   },
   {
     id: "custom",
+    en: "CUSTOM MATCH",
+    enSub: "CREATE YOUR OWN MATCH",
     icon: "⚙️",
     title: "কাস্টম",
     detail: "ওভার ও উইকেট নিজে ঠিক করুন",
@@ -125,6 +146,29 @@ function overs(balls: number) {
   return `${Math.floor(balls / 6)}.${balls % 6}`;
 }
 
+const SOON: Partial<Record<ShellTab, { title: string; part: number }>> = {
+  modes: { title: "CHOOSE GAME MODE", part: 2 },
+  tournaments: { title: "TOURNAMENTS & CHAMPIONSHIPS", part: 2 },
+  events: { title: "LIVE EVENTS & CHALLENGES", part: 2 },
+  squad: { title: "MY TEAM / SQUAD", part: 2 },
+  profile: { title: "PROFILE", part: 3 },
+  store: { title: "GAME SHOP & STORE", part: 4 },
+  multiplayer: { title: "MULTIPLAYER ARENA", part: 4 },
+};
+
+// Home পাতার কার্ডগুলোর জায়গা (ছবির মতো সাজানো)
+const HOME_ORDER = [
+  "quick",
+  "t10",
+  "t20",
+  "odi",
+  "test",
+  "league",
+  "tournament",
+  "international",
+  "custom",
+];
+
 export function GameRoot() {
   const [toss, setToss] = useState<TossResult | null>(null);
   const [innings, setInnings] = useState<1 | 2>(1);
@@ -138,6 +182,8 @@ export function GameRoot() {
   const [customWickets, setCustomWickets] = useState(10);
   const [pending, setPending] = useState<{ setup: MatchSetup; pool: TeamPool } | null>(null);
   const [squad, setSquad] = useState<SquadChoice | null>(null);
+  const [tab, setTab] = useState<ShellTab>("home");
+  const [notice, setNotice] = useState<string | null>(null);
 
   function play(setup: MatchSetup, modeId = openMode?.id ?? "") {
     const pool: TeamPool = ["international", "odi", "test"].includes(modeId) ? "country" : "club";
@@ -160,6 +206,14 @@ export function GameRoot() {
     setFirst(null);
     setFinal(null);
     setInnings(1);
+    setTab("home");
+  }
+
+  function changeTab(next: ShellTab) {
+    setTab(next);
+    setOpenMode(null);
+    setPending(null);
+    setNotice(null);
   }
 
   function beginInnings(
@@ -177,32 +231,46 @@ export function GameRoot() {
     setRound((r) => r + 1);
   }
 
+  const shell = (content: ReactNode, css = "") => (
+    <GameShell
+      tab={tab}
+      onTab={changeTab}
+      onSettings={() => setNotice("⚙️ Settings অংশ ৩-এ তৈরি হবে।")}
+      onMail={() => setNotice("✉️ Inbox অংশ ৪-এ তৈরি হবে।")}
+    >
+      <style>{LOBBY_CSS + css}</style>
+      {notice && (
+        <div className="gr-notice" role="status" onClick={() => setNotice(null)}>
+          {notice} <span aria-hidden="true">✕</span>
+        </div>
+      )}
+      {content}
+    </GameShell>
+  );
+
   // টস
   if (match && squad && !toss) {
-    return (
-      <div className="lobby">
-        <style>{LOBBY_CSS}</style>
-        <div className="lobby__inner">
-          <TossScreen
-            myTeam={squad.myTeam}
-            opponent={squad.opponent}
-            onBack={() => {
-              setPending({
-                setup: match,
-                pool: squad.myTeam.id.startsWith("country") ? "country" : "club",
-              });
-              setMatch(null);
-              setSquad(null);
-            }}
-            onDone={(result) => {
-              setToss(result);
-              setFirst(null);
-              setFinal(null);
-              beginInnings(1, match, result, 0, squad.opponent);
-            }}
-          />
-        </div>
-      </div>
+    return shell(
+      <div className="lobby lobby--in">
+        <TossScreen
+          myTeam={squad.myTeam}
+          opponent={squad.opponent}
+          onBack={() => {
+            setPending({
+              setup: match,
+              pool: squad.myTeam.id.startsWith("country") ? "country" : "club",
+            });
+            setMatch(null);
+            setSquad(null);
+          }}
+          onDone={(result) => {
+            setToss(result);
+            setFirst(null);
+            setFinal(null);
+            beginInnings(1, match, result, 0, squad.opponent);
+          }}
+        />
+      </div>,
     );
   }
 
@@ -231,68 +299,67 @@ export function GameRoot() {
       })),
     ]);
     const best = performers.sort((a, b) => b.points - a.points)[0];
-    return (
-      <div className="lobby">
-        <style>{LOBBY_CSS + CARD_CSS}</style>
-        <div className="lobby__inner">
-          <section className="lobby-panel result">
-            <p className="lobby__eyebrow">ম্যাচ শেষ · {match.title}</p>
-            <h2>{tie ? "ম্যাচ টাই! 🤝" : userWon ? "আপনি জিতেছেন! 🏆" : "এবার হেরে গেলেন"}</h2>
-            <p className="result__line">
-              {winner ? `${winner.name} ${margin} জিতেছে` : "দুই দলের রান সমান"}
+    return shell(
+      <div className="lobby lobby--in">
+        <section className="lobby-panel result">
+          <p className="lobby__eyebrow">ম্যাচ শেষ · {match.title}</p>
+          <h2>{tie ? "ম্যাচ টাই! 🤝" : userWon ? "আপনি জিতেছেন! 🏆" : "এবার হেরে গেলেন"}</h2>
+          <p className="result__line">
+            {winner ? `${winner.name} ${margin} জিতেছে` : "দুই দলের রান সমান"}
+          </p>
+          <div className="result__card">
+            <div>
+              <span>{settingTeam.name}</span>
+              <strong>
+                {first.score}/{first.wickets}
+              </strong>
+              <small>{overs(first.balls)} ওভার</small>
+            </div>
+            <div>
+              <span>{chasingTeam.name}</span>
+              <strong>
+                {final.score}/{final.wickets}
+              </strong>
+              <small>{overs(final.balls)} ওভার</small>
+            </div>
+          </div>
+          {best && (
+            <p className="result__best">
+              🏅 ম্যাচসেরা: <strong>{best.name}</strong> · {best.text}
             </p>
-            <div className="result__card">
-              <div>
-                <span>{settingTeam.name}</span>
-                <strong>
-                  {first.score}/{first.wickets}
-                </strong>
-                <small>{overs(first.balls)} ওভার</small>
-              </div>
-              <div>
-                <span>{chasingTeam.name}</span>
-                <strong>
-                  {final.score}/{final.wickets}
-                </strong>
-                <small>{overs(final.balls)} ওভার</small>
-              </div>
-            </div>
-            {best && (
-              <p className="result__best">
-                🏅 ম্যাচসেরা: <strong>{best.name}</strong> · {best.text}
-              </p>
-            )}
-            <p className="result__line">{toss.text}</p>
-            <details className="result__details">
-              <summary>📋 {settingTeam.name}-এর স্কোরকার্ড</summary>
-              <ScorecardTables card={first.card} />
-            </details>
-            <details className="result__details">
-              <summary>📋 {chasingTeam.name}-এর স্কোরকার্ড</summary>
-              <ScorecardTables card={final.card} />
-            </details>
-            <div className="result__row">
-              <button
-                type="button"
-                className="lobby-play"
-                onClick={() => {
-                  setToss(null);
-                  setFirst(null);
-                  setFinal(null);
-                }}
-              >
-                আবার খেলুন ↻
-              </button>
-              <button type="button" className="lobby-back" onClick={leave}>
-                ← লবি
-              </button>
-            </div>
-          </section>
-        </div>
-      </div>
+          )}
+          <p className="result__line">{toss.text}</p>
+          <details className="result__details">
+            <summary>📋 {settingTeam.name}-এর স্কোরকার্ড</summary>
+            <ScorecardTables card={first.card} />
+          </details>
+          <details className="result__details">
+            <summary>📋 {chasingTeam.name}-এর স্কোরকার্ড</summary>
+            <ScorecardTables card={final.card} />
+          </details>
+          <div className="result__row">
+            <button
+              type="button"
+              className="lobby-play"
+              onClick={() => {
+                setToss(null);
+                setFirst(null);
+                setFinal(null);
+              }}
+            >
+              আবার খেলুন ↻
+            </button>
+            <button type="button" className="lobby-back" onClick={leave}>
+              ← HOME
+            </button>
+          </div>
+        </section>
+      </div>,
+      CARD_CSS,
     );
   }
 
+  // ===== অংশ ১: পুরো স্ক্রিনে landscape ম্যাচ =====
   if (match && squad && toss) {
     const userBatting = innings === 1 ? toss.userBatsFirst : !toss.userBatsFirst;
     const battingTeam = userBatting ? squad.myTeam : squad.opponent;
@@ -303,140 +370,206 @@ export function GameRoot() {
     const note =
       innings === 1 ? toss.text : `লক্ষ্য ${(first?.score ?? 0) + 1} রান · ${match.overs * 6} বলে`;
     return (
-      <div className="lobby-game">
-        <style>{LOBBY_CSS}</style>
-        <div className="lobby-topbar">
-          <button type="button" className="lobby-back" onClick={leave}>
-            ← লবি
-          </button>
-          <span className="lobby-topbar__mode">
-            {squad.myTeam.short} বনাম {squad.opponent.short} · {match.title} ·{" "}
-            {toBangla(match.overs)} ওভার
-          </span>
-        </div>
-        <CricketGame
-          key={`${round}-${innings}`}
-          teamName={battingTeam.name}
-          lineup={userBatting ? userLineup : oppXi.map((p) => p.name)}
-          bowlers={userBatting ? bowlingOrder(oppXi) : bowlingOrder(squad.lineup)}
-          fielders={userBatting ? oppXi.map((p) => p.name) : squad.lineup.map((p) => p.name)}
-          userBatting={userBatting}
-          inningsNo={innings}
-          note={note}
-          onInningsEnd={(summary) => {
-            if (innings === 1) {
-              setFirst(summary);
-              beginInnings(2, match, toss, summary.score + 1, squad.opponent);
-            } else {
-              setFinal(summary);
-            }
-          }}
-        />
-      </div>
+      <CricketGame
+        key={`${round}-${innings}`}
+        teamName={battingTeam.name}
+        matchLabel={`${squad.myTeam.short} বনাম ${squad.opponent.short} · ${match.title} · ${toBangla(match.overs)} ওভার`}
+        onExit={leave}
+        lineup={userBatting ? userLineup : oppXi.map((p) => p.name)}
+        bowlers={userBatting ? bowlingOrder(oppXi) : bowlingOrder(squad.lineup)}
+        fielders={userBatting ? oppXi.map((p) => p.name) : squad.lineup.map((p) => p.name)}
+        userBatting={userBatting}
+        inningsNo={innings}
+        note={note}
+        onInningsEnd={(summary) => {
+          if (innings === 1) {
+            setFirst(summary);
+            beginInnings(2, match, toss, summary.score + 1, squad.opponent);
+          } else {
+            setFinal(summary);
+          }
+        }}
+      />
     );
   }
 
-  return (
-    <div className="lobby">
-      <style>{LOBBY_CSS + SQUAD_CSS}</style>
-      <div className="lobby__inner">
-        <header className="lobby__header">
-          <p className="lobby__eyebrow">মাঠের লড়াই · 3D ক্রিকেট</p>
-          <h1>কোন ম্যাচ খেলবেন?</h1>
-          <p className="lobby__sub">একটা মোড বেছে নিন, তারপর মাঠে নামুন।</p>
-        </header>
+  const soon = SOON[tab];
+  if (tab !== "home" && soon) {
+    return shell(
+      <ComingSoon title={soon.title} part={soon.part} onHome={() => changeTab("home")} />,
+    );
+  }
 
-        {pending ? (
-          <SquadSelect
-            pool={pending.pool}
-            onBack={() => setPending(null)}
-            onConfirm={startWithSquad}
-          />
-        ) : openMode === null ? (
-          <div className="lobby__grid">
-            {MODES.map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                className="lobby-card"
-                onClick={() => (mode.setup ? play(mode.setup, mode.id) : setOpenMode(mode))}
-              >
-                <span className="lobby-card__icon" aria-hidden="true">
-                  {mode.icon}
-                </span>
-                <span className="lobby-card__title">{mode.title}</span>
-                <span className="lobby-card__detail">{mode.detail}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <section className="lobby-panel">
-            <button type="button" className="lobby-back" onClick={() => setOpenMode(null)}>
-              ← সব মোড
-            </button>
-            <h2>
-              {openMode.icon} {openMode.title}
-            </h2>
+  if (pending) {
+    return shell(
+      <div className="lobby lobby--in">
+        <SquadSelect
+          pool={pending.pool}
+          onBack={() => setPending(null)}
+          onConfirm={startWithSquad}
+        />
+      </div>,
+      SQUAD_CSS,
+    );
+  }
 
-            {openMode.choices ? (
-              <div className="lobby-list">
-                {openMode.choices.map((choice) => (
+  if (openMode) {
+    return shell(
+      <div className="lobby lobby--in">
+        <section className="lobby-panel">
+          <button type="button" className="lobby-back" onClick={() => setOpenMode(null)}>
+            ← সব মোড
+          </button>
+          <h2>
+            {openMode.icon} {openMode.en}
+          </h2>
+
+          {openMode.choices ? (
+            <div className="lobby-list">
+              {openMode.choices.map((choice) => (
+                <button
+                  key={choice.title}
+                  type="button"
+                  className="lobby-list__item"
+                  onClick={() => play(choice)}
+                >
+                  <span>{choice.title}</span>
+                  <span className="lobby-list__meta">{toBangla(choice.overs)} ওভার →</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="lobby-custom">
+              <p className="lobby-custom__label">ওভার</p>
+              <div className="lobby-chips">
+                {OVER_OPTIONS.map((value) => (
                   <button
-                    key={choice.title}
+                    key={value}
                     type="button"
-                    className="lobby-list__item"
-                    onClick={() => play(choice)}
+                    className={`lobby-chip${customOvers === value ? " is-on" : ""}`}
+                    onClick={() => setCustomOvers(value)}
                   >
-                    <span>{choice.title}</span>
-                    <span className="lobby-list__meta">{toBangla(choice.overs)} ওভার →</span>
+                    {toBangla(value)}
                   </button>
                 ))}
               </div>
-            ) : (
-              <div className="lobby-custom">
-                <p className="lobby-custom__label">ওভার</p>
-                <div className="lobby-chips">
-                  {OVER_OPTIONS.map((overs) => (
-                    <button
-                      key={overs}
-                      type="button"
-                      className={`lobby-chip${customOvers === overs ? " is-on" : ""}`}
-                      onClick={() => setCustomOvers(overs)}
-                    >
-                      {toBangla(overs)}
-                    </button>
-                  ))}
-                </div>
-                <p className="lobby-custom__label">উইকেট</p>
-                <div className="lobby-chips">
-                  {WICKET_OPTIONS.map((wickets) => (
-                    <button
-                      key={wickets}
-                      type="button"
-                      className={`lobby-chip${customWickets === wickets ? " is-on" : ""}`}
-                      onClick={() => setCustomWickets(wickets)}
-                    >
-                      {toBangla(wickets)}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="lobby-play"
-                  onClick={() =>
-                    play({ title: "কাস্টম", overs: customOvers, wickets: customWickets })
-                  }
-                >
-                  মাঠে নামুন 🏏
-                </button>
+              <p className="lobby-custom__label">উইকেট</p>
+              <div className="lobby-chips">
+                {WICKET_OPTIONS.map((wickets) => (
+                  <button
+                    key={wickets}
+                    type="button"
+                    className={`lobby-chip${customWickets === wickets ? " is-on" : ""}`}
+                    onClick={() => setCustomWickets(wickets)}
+                  >
+                    {toBangla(wickets)}
+                  </button>
+                ))}
               </div>
-            )}
-          </section>
-        )}
+              <button
+                type="button"
+                className="lobby-play"
+                onClick={() =>
+                  play({ title: "কাস্টম", overs: customOvers, wickets: customWickets })
+                }
+              >
+                মাঠে নামুন 🏏
+              </button>
+            </div>
+          )}
+        </section>
+      </div>,
+    );
+  }
+
+  // ===== অংশ ১: Home পাতা =====
+  const byId = new Map(MODES.map((m) => [m.id, m]));
+  return shell(
+    <div className="home">
+      <div className="home__grid">
+        {HOME_ORDER.map((id) => {
+          const mode = byId.get(id);
+          if (!mode) return null;
+          return (
+            <button
+              key={mode.id}
+              type="button"
+              className={`home-card home-card--${mode.id}`}
+              onClick={() => (mode.setup ? play(mode.setup, mode.id) : setOpenMode(mode))}
+            >
+              <span className="home-card__icon" aria-hidden="true">
+                {mode.icon}
+              </span>
+              <span className="home-card__text">
+                <strong>{mode.en}</strong>
+                <small>{mode.enSub}</small>
+              </span>
+              {mode.id === "quick" && (
+                <span className="gs-btn gs-btn--gold home-card__cta">PLAY NOW</span>
+              )}
+            </button>
+          );
+        })}
       </div>
-    </div>
+      <div className="home__extras">
+        <button
+          type="button"
+          className="gs-btn"
+          onClick={() => setNotice("🎁 Daily Rewards অংশ ৪-এ তৈরি হবে।")}
+        >
+          🎁 DAILY REWARDS
+        </button>
+        <button
+          type="button"
+          className="gs-btn"
+          onClick={() => setNotice("🎯 Missions অংশ ৪-এ তৈরি হবে।")}
+        >
+          🎯 MISSIONS
+        </button>
+      </div>
+    </div>,
+    HOME_CSS,
   );
 }
+
+const HOME_CSS = `
+.home { display: flex; flex-direction: column; gap: clamp(5px, 1.4vh, 10px); height: 100%; min-height: 230px; }
+.home__grid {
+  flex: 1; min-height: 0; display: grid; gap: clamp(5px, 1.2vh, 9px);
+  grid-template-columns: 1.7fr repeat(6, 1fr);
+  grid-template-rows: repeat(3, minmax(58px, 1fr));
+}
+.home-card {
+  position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  gap: 2px; padding: 6px 6px 8px; text-align: center;
+  border-radius: 8px; border: 1px solid rgba(214,178,94,.45);
+  background: linear-gradient(180deg, rgba(23,74,58,.9), rgba(9,36,29,.95));
+  box-shadow: 0 6px 14px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.1);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+.home-card:active, .home-card:hover { transform: translateY(-2px); border-color: #f2c14e; }
+.home-card__icon { font-size: clamp(20px, 5vh, 34px); line-height: 1; filter: drop-shadow(0 3px 4px rgba(0,0,0,.5)); }
+.home-card__text strong { display: block; font-size: clamp(11px, 1.9vw, 16px); font-weight: 900; letter-spacing: .02em; }
+.home-card__text small { display: block; font-size: clamp(7.5px, 1.1vw, 10px); font-weight: 700; color: #c9d8cf; letter-spacing: .03em; }
+.home-card--quick, .home-card--test, .home-card--league {
+  background:
+    linear-gradient(180deg, rgba(4,20,16,.05), rgba(4,20,16,.88) 70%),
+    url(/stadium-bg.webp) center 70% / cover;
+}
+.home-card--quick { grid-column: 1; grid-row: 1 / 3; border: 2px solid #f2c14e; }
+.home-card--quick .home-card__icon { font-size: clamp(26px, 7vh, 40px); margin-bottom: auto; }
+.home-card--quick .home-card__cta { margin-top: 6px; width: 86%; }
+.home-card--t10 { grid-column: 2 / 4; grid-row: 1; }
+.home-card--t20 { grid-column: 4 / 6; grid-row: 1; }
+.home-card--odi { grid-column: 6 / 8; grid-row: 1; }
+.home-card--test { grid-column: 2 / 5; grid-row: 2; }
+.home-card--league { grid-column: 5 / 8; grid-row: 2; }
+.home-card--test, .home-card--league { flex-direction: row; justify-content: flex-start; text-align: left; align-items: flex-end; gap: 8px; padding-left: 10px; }
+.home-card--tournament { grid-column: 2 / 4; grid-row: 3; }
+.home-card--international { grid-column: 4 / 6; grid-row: 3; }
+.home-card--custom { grid-column: 6 / 8; grid-row: 3; }
+.home__extras { flex: none; display: flex; justify-content: flex-end; gap: 8px; }
+`;
 
 const LOBBY_CSS = `
 .lobby, .lobby-topbar {
@@ -529,4 +662,15 @@ const LOBBY_CSS = `
 }
 .result__details summary { cursor: pointer; font-weight: 800; }
 .result__details .cg-card { margin-top: 10px; }
+.gr-notice {
+  position: absolute; z-index: 5; top: 8px; left: 50%; transform: translateX(-50%);
+  padding: 8px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+  background: rgba(10,34,30,.95); border: 1px solid #f2c14e; font-size: 13px; font-weight: 700;
+}
+.lobby.lobby--in { min-height: 0; padding: 0; background: none; }
+.lobby--in .lobby-panel { max-width: 760px; margin: 0 auto; background: rgba(10,34,30,.9); border-color: rgba(214,178,94,.35); }
+.lobby--in .lobby-panel h2 { margin: 8px 0 10px; font-size: 20px; }
+.lobby--in { font-size: 14px; }
+.lobby--in .lobby-panel { padding: 12px 14px; }
+.lobby--in .lobby-back { padding: 6px 12px; font-size: 12px; }
 `;
