@@ -21,6 +21,7 @@ import {
 } from "../sim/cricket";
 import { shotDirectionFromKeyCode } from "../sim/controls";
 import { buildScorecard, economy, oversOf, strikeRate, type Scorecard } from "../sim/commentary";
+import { RotateHint, SHELL_CSS, goLandscape } from "./Shell";
 
 const StableCricketScene = memo(CricketScene);
 
@@ -106,8 +107,12 @@ export function CricketGame({
   userBatting = true,
   inningsNo = 1,
   note = "",
+  matchLabel = "",
+  onExit,
   onInningsEnd,
 }: {
+  matchLabel?: string;
+  onExit?: () => void;
   teamName?: string;
   lineup?: string[];
   bowlers?: string[];
@@ -256,283 +261,297 @@ export function CricketGame({
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
   const needed = Math.max(0, MATCH_TARGET - snapshot.score);
 
+  const latestLine = latest[0];
+
+  // ===== অংশ ১: পুরো স্ক্রিনে landscape ম্যাচ =====
   return (
-    <div className="cricket-app">
-      <style>{CONTROL_CSS}</style>
-      <div className="cricket-container">
-        <header className="cricket-header">
-          <div className="cricket-brand">
-            <span className="cricket-brand__name">মাঠের লড়াই</span>
-            <span className="cricket-brand__tag">3D ক্রিকেট · ব্রাউজার গেম</span>
-          </div>
-          <div className="cricket-header__status" aria-live="polite">
+    <div className={`cricket-app cg-land${userBatting ? "" : " is-bowling"}`}>
+      <style>{SHELL_CSS + CONTROL_CSS + LAND_CSS}</style>
+      <RotateHint />
+      <section
+        className="cricket-stage"
+        ref={arenaRef}
+        data-game-phase={snapshot.phase}
+        aria-label="3D ক্রিকেট মাঠ"
+      >
+        <div className="cricket-scene-host">
+          <StableCricketScene
+            gameRef={gameRef}
+            actionRef={actionRef}
+            onSnapshot={onSnapshot}
+            arenaRef={arenaRef}
+          />
+        </div>
+
+        {/* উপরের বাঁ কোণ: বের হওয়া ও ম্যাচের নাম */}
+        <div className="cl-top">
+          {onExit && (
+            <button
+              type="button"
+              className="cl-btn"
+              onClick={onExit}
+              aria-label="ম্যাচ ছেড়ে HOME-এ যান"
+            >
+              ✕
+            </button>
+          )}
+          {matchLabel && <span className="cl-label">{matchLabel}</span>}
+          <span className="cl-phase" aria-live="polite">
             <span className="cricket-live-dot" />
             {phaseLabel(snapshot.phase)}
-          </div>
-        </header>
+          </span>
+        </div>
 
-        <main>
-          <section className="cricket-intro" aria-labelledby="game-title">
-            <div>
-              <p className="cricket-eyebrow">
-                {userBatting ? "ব্যাট হাতে নেমে পড়ুন" : "বল হাতে নেমে পড়ুন"}
-              </p>
-              <h1 id="game-title">{userBatting ? "সময় বুঝে শট মারুন।" : "উইকেট তুলে নিন।"}</h1>
-            </div>
-            <p className="cricket-intro__copy">
-              {Math.floor(MAX_MATCH_BALLS / 6)} ওভারের ইনিংস ·{" "}
-              {userBatting
-                ? "বল বাউন্স করলে বাটন বা কিবোর্ড চাপুন"
-                : "লাইন, লেংথ ও গতি বেছে বল করুন"}
-            </p>
-          </section>
-
-          <section
-            className="cricket-stage"
-            ref={arenaRef}
-            data-game-phase={snapshot.phase}
-            aria-label="3D ক্রিকেট মাঠ"
-          >
-            <div className="cricket-scene-host">
-              <StableCricketScene
-                gameRef={gameRef}
-                actionRef={actionRef}
-                onSnapshot={onSnapshot}
-                arenaRef={arenaRef}
-              />
-            </div>
-
-            <div className="cricket-score-card" aria-label="বর্তমান স্কোর">
-              <div className="cricket-score-card__topline">
-                <span>{teamName}</span>
-                <span className="cricket-score-card__innings">
-                  {inningsNo === 1 ? "১ম" : "২য়"} ইনিংস
-                </span>
-              </div>
-              <div className="cricket-score-card__score">
-                <strong>
-                  {snapshot.score}/{snapshot.wickets}
-                </strong>
-                <span>রান / উইকেট</span>
-              </div>
-              {striker && snapshot.phase !== "intro" && (
-                <div className="cricket-score-card__bottomline cg-batters">
-                  <span>
-                    🏏 {striker.name}* {striker.runs}({striker.balls})
-                  </span>
-                  {partner && partner !== striker && (
-                    <span>
-                      {partner.name} {partner.runs}({partner.balls})
-                    </span>
-                  )}
-                </div>
-              )}
-              {bowlerName && snapshot.phase !== "intro" && (
-                <div className="cricket-score-card__bottomline">
-                  <span>
-                    ⚾ {bowlerName}{" "}
-                    {bowlerLine ? `${bowlerLine.wickets}-${bowlerLine.runs}` : "0-0"}
-                  </span>
-                </div>
-              )}
-              {MATCH_TARGET > 0 && (
-                <div className="cricket-score-card__bottomline cg-target">
-                  <span>
-                    লক্ষ্য {MATCH_TARGET} · দরকার {needed} রান {ballsRemaining} বলে
-                  </span>
-                </div>
-              )}
-              <div className="cricket-score-card__bottomline">
-                <span>ওভার {formatOvers(snapshot.balls)}</span>
-                <span>
-                  {snapshot.balls}/{MAX_MATCH_BALLS} বল
-                </span>
-              </div>
-              <div
-                className="cricket-progress"
-                role="progressbar"
-                aria-label="ইনিংসের অগ্রগতি"
-                aria-valuemin={0}
-                aria-valuemax={MAX_MATCH_BALLS}
-                aria-valuenow={snapshot.balls}
-              >
-                <span style={{ width: `${progress}%` }} />
-              </div>
-            </div>
-
-            <div
-              className={`cricket-callout cricket-callout--${snapshot.calloutKind}`}
-              role="status"
-              aria-live="polite"
+        {/* উপরের ডান কোণ: ধারাভাষ্য, শব্দ ও স্কোরকার্ড */}
+        <div className="cl-right">
+          <div className="cl-tools">
+            <button
+              type="button"
+              className={`cl-btn${voiceOn ? " is-on" : ""}`}
+              aria-pressed={voiceOn}
+              aria-label="ধারাভাষ্য শুনুন"
+              onClick={() => setVoiceOn((on) => !on)}
             >
-              <span className="cricket-callout__dot" />
-              {snapshot.callout}
-            </div>
+              {voiceOn ? "🔊" : "🔇"}
+            </button>
+            <button
+              type="button"
+              className="cl-btn"
+              aria-label="স্কোরকার্ড"
+              onClick={() => setShowCard(true)}
+            >
+              📋
+            </button>
+            <button
+              type="button"
+              className="cl-btn"
+              aria-label="ফুলস্ক্রিন"
+              onClick={() => void goLandscape()}
+            >
+              ⛶
+            </button>
+          </div>
+          <div className="cl-comm" aria-label="ধারাভাষ্য" aria-live="polite">
+            <strong>🎙️</strong>
+            <span>
+              {latestLine ? `${latestLine.over} · ${latestLine.text}` : "প্রথম বলের অপেক্ষা…"}
+            </span>
+          </div>
+        </div>
 
-            {snapshot.phase === "intro" ? (
-              <div className="cricket-start-screen">
-                <p className="cricket-start-screen__eyebrow">
-                  {inningsNo === 1 ? "প্রথম ইনিংস" : "দ্বিতীয় ইনিংস"} · {teamName} ব্যাট করছে
-                </p>
-                <h2>{userBatting ? "ব্যাট হাতে নামুন" : "বল হাতে নামুন"}</h2>
-                {note && <p>{note}</p>}
-                <p>
-                  {userBatting
-                    ? "শটের ধরন বেছে নিন, তারপর বল কাছে এলে সঠিক সময়ে দিক চাপুন।"
-                    : "লাইন, লেংথ ও গতি বেছে বল করুন। স্টাম্পে ইয়র্কারে উইকেটের সুযোগ বেশি, শর্ট বলে রান বেশি।"}
-                </p>
-                <button className="cricket-primary-button" type="button" onClick={startGame}>
-                  ইনিংস শুরু করুন <span aria-hidden="true">↗</span>
-                </button>
-              </div>
-            ) : null}
+        <div
+          className={`cricket-callout cricket-callout--${snapshot.calloutKind}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="cricket-callout__dot" />
+          {snapshot.callout}
+        </div>
 
-            {snapshot.phase === "over" ? (
-              <div className="cricket-start-screen cricket-result-screen">
-                <p className="cricket-start-screen__eyebrow">ইনিংস সম্পূর্ণ · {teamName}</p>
-                <h2>
-                  {snapshot.score}/{snapshot.wickets}
-                </h2>
-                <button type="button" className="cg-link" onClick={() => setShowCard(true)}>
-                  📋 পুরো স্কোরকার্ড দেখুন
-                </button>
-                <p>
-                  {formatOvers(snapshot.balls)} ওভার
-                  {inningsNo === 1 && onInningsEnd
-                    ? ` · জিততে লাগবে ${snapshot.score + 1} রান`
-                    : ""}
-                </p>
-                {onInningsEnd ? (
-                  <button
-                    className="cricket-primary-button"
-                    type="button"
-                    onClick={() =>
-                      onInningsEnd({
-                        score: snapshot.score,
-                        wickets: snapshot.wickets,
-                        balls: snapshot.balls,
-                        card,
-                      })
-                    }
-                  >
-                    {inningsNo === 1 ? "দ্বিতীয় ইনিংস" : "ফলাফল দেখুন"}{" "}
-                    <span aria-hidden="true">→</span>
-                  </button>
-                ) : (
-                  <button className="cricket-primary-button" type="button" onClick={startGame}>
-                    আবার খেলুন <span aria-hidden="true">↻</span>
-                  </button>
-                )}
-              </div>
-            ) : null}
+        {/* নিচের মাঝখানে: টিভির মতো স্কোর বার */}
+        <div className="cl-score" aria-label="বর্তমান স্কোর">
+          <span className="cl-score__team">{teamName}</span>
+          <strong className="cl-score__runs">
+            {snapshot.score}-{snapshot.wickets}
+          </strong>
+          <span className="cl-score__overs">
+            {formatOvers(snapshot.balls)} <small>/ {Math.floor(MAX_MATCH_BALLS / 6)}</small>
+          </span>
+          {striker && snapshot.phase !== "intro" && (
+            <span className="cl-score__bat">
+              🏏 {striker.name}* {striker.runs}({striker.balls})
+              {partner && partner !== striker
+                ? ` · ${partner.name} ${partner.runs}(${partner.balls})`
+                : ""}
+            </span>
+          )}
+          {bowlerName && snapshot.phase !== "intro" && (
+            <span className="cl-score__bowl">
+              ⚾ {bowlerName} {bowlerLine ? `${bowlerLine.wickets}-${bowlerLine.runs}` : "0-0"}
+            </span>
+          )}
+          {MATCH_TARGET > 0 && (
+            <span className="cl-score__target">
+              {inningsNo === 1 ? "১ম" : "২য়"} ইনিংস · লক্ষ্য {MATCH_TARGET} · দরকার {needed} রান{" "}
+              {ballsRemaining} বলে
+            </span>
+          )}
+          <span
+            className="cl-score__progress"
+            role="progressbar"
+            aria-label="ইনিংসের অগ্রগতি"
+            aria-valuemin={0}
+            aria-valuemax={MAX_MATCH_BALLS}
+            aria-valuenow={snapshot.balls}
+          >
+            <span style={{ width: `${progress}%` }} />
+          </span>
+        </div>
 
-            {userBatting ? (
-              <div className="cg-panel">
-                <div className="cg-chips" aria-label="শটের ধরন">
-                  {SHOT_STYLES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`cg-chip${shotStyle === item.id ? " is-on" : ""}`}
-                      onClick={() => chooseStyle(item.id)}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="cricket-shot-controls cg-shots" aria-label="শটের দিক বেছে নিন">
-                  {SHOT_BUTTONS.map((button) => (
-                    <button
-                      className={`cricket-shot ${button.style}`}
-                      key={button.label}
-                      type="button"
-                      aria-label={`${button.label} শট`}
-                      disabled={snapshot.phase !== "delivery"}
-                      onClick={() => handleShot(button.direction)}
-                    >
-                      <span className="cricket-shot__arrow" aria-hidden="true">
-                        {button.symbol}
-                      </span>
-                      <span className="cricket-shot__label">{button.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : snapshot.phase === "bowl" ? (
-              <div className="cg-panel cg-bowl" aria-label="বোলিং">
-                <div className="cg-chips">
-                  <span className="cg-label">লাইন</span>
-                  {LINES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`cg-chip${plan.line === item.id ? " is-on" : ""}`}
-                      onClick={() => setPlan({ ...plan, line: item.id })}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="cg-chips">
-                  <span className="cg-label">লেংথ</span>
-                  {LENGTHS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`cg-chip${plan.length === item.id ? " is-on" : ""}`}
-                      onClick={() => setPlan({ ...plan, length: item.id })}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="cg-chips">
-                  <span className="cg-label">গতি</span>
-                  {PACES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`cg-chip${plan.pace === item.id ? " is-on" : ""}`}
-                      onClick={() => setPlan({ ...plan, pace: item.id })}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="cricket-primary-button cg-bowl-btn"
-                  onClick={() => handleBowl(plan)}
-                >
-                  বল করুন ⚾
-                </button>
-              </div>
-            ) : null}
-          </section>
+        {snapshot.phase === "intro" ? (
+          <div className="cricket-start-screen">
+            <p className="cricket-start-screen__eyebrow">
+              {inningsNo === 1 ? "প্রথম ইনিংস" : "দ্বিতীয় ইনিংস"} · {teamName} ব্যাট করছে
+            </p>
+            <h2>{userBatting ? "ব্যাট হাতে নামুন" : "বল হাতে নামুন"}</h2>
+            {note && <p>{note}</p>}
+            <p>
+              {userBatting
+                ? "বাঁ দিকে শটের ধরন, ডান দিকে শটের দিক। বল কাছে এলে সঠিক সময়ে দিক চাপুন।"
+                : "ডান দিকে লাইন, লেংথ ও গতি বেছে বল করুন। স্টাম্পে ইয়র্কারে উইকেটের সুযোগ বেশি।"}
+            </p>
+            <button className="cricket-primary-button" type="button" onClick={startGame}>
+              ইনিংস শুরু করুন <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+        ) : null}
 
-          {/* ===== ধাপ ৭: ধারাভাষ্য ===== */}
-          <section className="cg-comm" aria-label="ধারাভাষ্য">
-            <div className="cg-comm__head">
-              <strong>🎙️ ধারাভাষ্য</strong>
-              <div className="cg-comm__tools">
-                <button
-                  type="button"
-                  className={`cg-chip${voiceOn ? " is-on" : ""}`}
-                  aria-pressed={voiceOn}
-                  onClick={() => setVoiceOn((on) => !on)}
-                >
-                  {voiceOn ? "🔊 শুনছি" : "🔇 শুনুন"}
-                </button>
-                <button type="button" className="cg-chip" onClick={() => setShowCard(true)}>
-                  📋 স্কোরকার্ড
-                </button>
-              </div>
-            </div>
-            {latest.length === 0 ? (
-              <p className="cg-comm__empty">প্রথম বলের অপেক্ষা… ধারাভাষ্য এখানে দেখাবে।</p>
+        {snapshot.phase === "over" ? (
+          <div className="cricket-start-screen cricket-result-screen">
+            <p className="cricket-start-screen__eyebrow">ইনিংস সম্পূর্ণ · {teamName}</p>
+            <h2>
+              {snapshot.score}/{snapshot.wickets}
+            </h2>
+            <button type="button" className="cg-link" onClick={() => setShowCard(true)}>
+              📋 পুরো স্কোরকার্ড দেখুন
+            </button>
+            <p>
+              {formatOvers(snapshot.balls)} ওভার
+              {inningsNo === 1 && onInningsEnd ? ` · জিততে লাগবে ${snapshot.score + 1} রান` : ""}
+            </p>
+            {onInningsEnd ? (
+              <button
+                className="cricket-primary-button"
+                type="button"
+                onClick={() =>
+                  onInningsEnd({
+                    score: snapshot.score,
+                    wickets: snapshot.wickets,
+                    balls: snapshot.balls,
+                    card,
+                  })
+                }
+              >
+                {inningsNo === 1 ? "দ্বিতীয় ইনিংস" : "ফলাফল দেখুন"}{" "}
+                <span aria-hidden="true">→</span>
+              </button>
             ) : (
-              <ol className="cg-comm__list" aria-live="polite">
-                {latest.map((line, index) => (
+              <button className="cricket-primary-button" type="button" onClick={startGame}>
+                আবার খেলুন <span aria-hidden="true">↻</span>
+              </button>
+            )}
+          </div>
+        ) : null}
+
+        {userBatting ? (
+          <>
+            {/* বাঁ হাতের বুড়ো আঙুল: শটের ধরন */}
+            <div className="cl-left-pad" aria-label="শটের ধরন">
+              {SHOT_STYLES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`cl-style${shotStyle === item.id ? " is-on" : ""}`}
+                  onClick={() => chooseStyle(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {/* ডান হাতের বুড়ো আঙুল: শটের দিক */}
+            <div className="cl-right-pad" aria-label="শটের দিক বেছে নিন">
+              {SHOT_BUTTONS.map((button) => (
+                <button
+                  className={`cricket-shot cl-shot ${button.style}`}
+                  key={button.label}
+                  type="button"
+                  aria-label={`${button.label} শট`}
+                  disabled={snapshot.phase !== "delivery"}
+                  onClick={() => handleShot(button.direction)}
+                >
+                  <span className="cricket-shot__arrow" aria-hidden="true">
+                    {button.symbol}
+                  </span>
+                  <span className="cricket-shot__label">{button.label}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : snapshot.phase === "bowl" ? (
+          <div className="cl-bowl" aria-label="বোলিং">
+            <div className="cl-bowl__row">
+              <span className="cg-label">লাইন</span>
+              {LINES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`cg-chip${plan.line === item.id ? " is-on" : ""}`}
+                  onClick={() => setPlan({ ...plan, line: item.id })}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="cl-bowl__row">
+              <span className="cg-label">লেংথ</span>
+              {LENGTHS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`cg-chip${plan.length === item.id ? " is-on" : ""}`}
+                  onClick={() => setPlan({ ...plan, length: item.id })}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="cl-bowl__row">
+              <span className="cg-label">গতি</span>
+              {PACES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`cg-chip${plan.pace === item.id ? " is-on" : ""}`}
+                  onClick={() => setPlan({ ...plan, pace: item.id })}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="cricket-primary-button cl-bowl__go"
+              onClick={() => handleBowl(plan)}
+            >
+              বল করুন ⚾
+            </button>
+          </div>
+        ) : null}
+      </section>
+
+      {showCard && (
+        <div
+          className="cg-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="স্কোরকার্ড"
+          onClick={() => setShowCard(false)}
+        >
+          <div className="cg-modal__box" onClick={(event) => event.stopPropagation()}>
+            <div className="cg-comm__head">
+              <strong>
+                {teamName} · {snapshot.score}/{snapshot.wickets} ({oversOf(snapshot.balls)})
+              </strong>
+              <button type="button" className="cg-chip" onClick={() => setShowCard(false)}>
+                ✕ বন্ধ
+              </button>
+            </div>
+            <ScorecardTables card={card} />
+            <ol className="cg-comm__list">
+              {card.lines
+                .slice(-12)
+                .reverse()
+                .map((line, index) => (
                   <li
                     key={`${card.lines.length - index}`}
                     className={`cg-comm__item is-${line.kind}`}
@@ -541,84 +560,98 @@ export function CricketGame({
                     <span>{line.text}</span>
                   </li>
                 ))}
-              </ol>
-            )}
-          </section>
-
-          {showCard && (
-            <div
-              className="cg-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-label="স্কোরকার্ড"
-              onClick={() => setShowCard(false)}
-            >
-              <div className="cg-modal__box" onClick={(event) => event.stopPropagation()}>
-                <div className="cg-comm__head">
-                  <strong>
-                    {teamName} · {snapshot.score}/{snapshot.wickets} ({oversOf(snapshot.balls)})
-                  </strong>
-                  <button type="button" className="cg-chip" onClick={() => setShowCard(false)}>
-                    ✕ বন্ধ
-                  </button>
-                </div>
-                <ScorecardTables card={card} />
-              </div>
-            </div>
-          )}
-
-          <div className="cricket-hints" aria-label="কিবোর্ড কন্ট্রোল">
-            <span className="cricket-hints__label">কিবোর্ড</span>
-            <span>
-              <kbd>←</kbd> / <kbd>A</kbd> বামে
-            </span>
-            <span>
-              <kbd>Space</kbd> সোজা
-            </span>
-            <span>
-              <kbd>→</kbd> / <kbd>D</kbd> ডানে
-            </span>
-            <span className="cricket-hints__touch">মোবাইলে নিচের শট বাটন চাপুন</span>
+            </ol>
           </div>
-
-          <section className="cricket-how" aria-labelledby="how-title">
-            <div className="cricket-how__heading">
-              <p className="cricket-eyebrow">খেলার ভেতরের কৌশল</p>
-              <h2 id="how-title">3D ক্রিকেট কীভাবে চলে?</h2>
-            </div>
-            <div className="cricket-how__grid">
-              <article className="cricket-how-card">
-                <span className="cricket-how-card__number">০১</span>
-                <h3>মাঠের 3D দৃশ্য</h3>
-                <p>
-                  Three.js মাঠ, পিচ, গ্যালারি ও খেলোয়াড়কে 3D-তে আঁকে। ক্যামেরাও বলের উড়ান অনুসরণ
-                  করে।
-                </p>
-              </article>
-              <article className="cricket-how-card">
-                <span className="cricket-how-card__number">০২</span>
-                <h3>প্রতি মুহূর্তে বলের হিসাব</h3>
-                <p>
-                  বল কত দ্রুত ও কোন দিকে যাচ্ছে, তার সঙ্গে মাধ্যাকর্ষণ মিলে বাউন্স ও গড়ানোর পথ ঠিক
-                  করে।
-                </p>
-              </article>
-              <article className="cricket-how-card">
-                <span className="cricket-how-card__number">০৩</span>
-                <h3>আপনার শট, আপনার রান</h3>
-                <p>
-                  বল ব্যাটের নাগালে এলে শট নিন। সময় ও দিক মিললে রান, বাউন্ডারি বা ছয় পাওয়া যায়।
-                </p>
-              </article>
-            </div>
-          </section>
-        </main>
-
-        <footer className="cricket-footer">মাঠে দেখা হবে।</footer>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
+
+const LAND_CSS = `
+.cricket-app.cg-land { position: fixed; inset: 0; min-height: 0; padding: 0; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.cg-land .cricket-stage {
+  position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none;
+}
+.cg-land .cricket-stage canvas { touch-action: none; }
+.cl-btn {
+  display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; cursor: pointer;
+  border-radius: 9px; border: 1px solid rgba(255,255,255,.22); background: rgba(6,24,20,.72);
+  color: var(--cricket-cream); font: inherit; font-size: 15px; backdrop-filter: blur(8px);
+}
+.cl-btn.is-on { border-color: var(--cricket-gold); }
+.cl-top { position: absolute; z-index: 3; top: 8px; left: 8px; display: flex; align-items: center; gap: 8px; max-width: 52%; }
+.cl-label, .cl-phase {
+  padding: 6px 10px; border-radius: 8px; background: rgba(6,24,20,.72); backdrop-filter: blur(8px);
+  font-size: 11px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cl-label { color: var(--cricket-gold); }
+.cl-phase { display: inline-flex; align-items: center; gap: 6px; color: var(--cricket-cream); }
+.cl-right { position: absolute; z-index: 3; top: 8px; right: 8px; display: grid; justify-items: end; gap: 6px; width: min(42%, 360px); }
+.cl-tools { display: flex; gap: 6px; }
+.cl-comm {
+  display: flex; gap: 6px; align-items: flex-start; max-width: 100%; padding: 6px 10px; border-radius: 9px;
+  background: rgba(6,24,20,.72); backdrop-filter: blur(8px); font-size: 11.5px; line-height: 1.45; text-align: left;
+}
+.cl-comm span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cg-land .cricket-callout { top: 50px; bottom: auto; font-size: 12px; padding: 7px 14px; }
+
+/* টিভির মতো স্কোর বার */
+.cl-score {
+  position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%);
+  display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 0 10px;
+  min-width: min(380px, 44vw); max-width: 46vw; padding: 5px 12px 7px; border-radius: 10px;
+  background: linear-gradient(180deg, rgba(14,58,44,.95), rgba(6,26,20,.95));
+  border: 1px solid rgba(242,193,78,.55); box-shadow: 0 8px 22px rgba(0,0,0,.45);
+  font-size: 11px; line-height: 1.35; text-align: left;
+}
+.cl-score__team { font-weight: 900; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-score__runs { color: var(--cricket-gold); font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.cl-score__overs { justify-self: end; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cl-score__overs small { color: var(--cricket-muted); }
+.cl-score__bat, .cl-score__bowl, .cl-score__target { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-score__target { color: var(--cricket-gold); font-weight: 700; }
+.cl-score__progress { grid-column: 1 / -1; display: block; height: 3px; margin-top: 3px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
+.cl-score__progress span { display: block; height: 100%; background: var(--cricket-gold); }
+
+.cg-land.is-bowling .cl-score { left: 10px; transform: none; max-width: calc(100% - 340px); min-width: 0; }
+/* ব্যাটিং কন্ট্রোল: দুই বুড়ো আঙুলে */
+.cl-left-pad { position: absolute; z-index: 3; left: 10px; bottom: 10px; display: grid; gap: 6px; }
+.cl-style {
+  min-width: 108px; min-height: 38px; padding: 0 12px; cursor: pointer; text-align: left;
+  border-radius: 10px; border: 1px solid rgba(255,255,255,.22); background: rgba(6,24,20,.74);
+  color: var(--cricket-cream); font: inherit; font-size: 12.5px; font-weight: 800; backdrop-filter: blur(8px);
+}
+.cl-style.is-on { color: #3a2400; border-color: #ffd97a; background: linear-gradient(180deg, #ffd66b, #e0a21f); }
+.cl-right-pad { position: absolute; z-index: 3; right: 10px; bottom: 10px; display: grid; grid-template-columns: repeat(3, auto); grid-template-rows: auto auto; gap: 6px; align-items: end; }
+.cl-right-pad .cl-shot { width: 66px; min-height: 58px; }
+.cl-right-pad .cricket-shot--middle { grid-column: 2; grid-row: 1; }
+.cl-right-pad .cl-shot:nth-child(1) { grid-column: 1; grid-row: 2; }
+.cl-right-pad .cl-shot:nth-child(3) { grid-column: 3; grid-row: 2; }
+
+/* বোলিং প্যানেল: ডান পাশে */
+.cl-bowl {
+  position: absolute; z-index: 3; right: 10px; bottom: 10px; display: grid; gap: 5px; padding: 7px;
+  border-radius: 12px; background: rgba(6,24,20,.8); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.14);
+}
+.cl-bowl__row { display: flex; align-items: center; gap: 4px; }
+.cl-bowl .cg-chip { min-width: 54px; min-height: 32px; font-size: 12px; }
+.cl-bowl__go { min-height: 40px; }
+
+/* শুরু ও শেষের বক্স ছোট পর্দায় */
+.cg-land .cricket-start-screen { width: min(420px, 60vw); max-height: calc(100% - 24px); overflow: auto; padding: 16px 20px; }
+.cg-land .cricket-start-screen h2 { font-size: clamp(20px, 5vh, 28px); }
+.cg-land .cricket-start-screen > p:not(.cricket-start-screen__eyebrow) { margin: 6px 0 12px; font-size: 12px; line-height: 1.55; }
+.cg-land .cg-modal { place-items: center; }
+.cg-land .cg-modal__box { max-height: 90svh; width: min(100%, 640px); }
+.cg-land .cg-comm__list { max-height: 180px; overflow: auto; }
+
+@media (max-height: 380px) {
+  .cl-score__bowl { display: none; }
+  .cl-right-pad .cl-shot { width: 58px; min-height: 50px; }
+  .cl-style { min-height: 34px; min-width: 96px; }
+}
+`;
 
 /** ব্যাটিং ও বোলিং কার্ড — ম্যাচ চলাকালীন ও ফলাফলের পাতায় একই টেবিল */
 export function ScorecardTables({ card }: { card: Scorecard }) {
